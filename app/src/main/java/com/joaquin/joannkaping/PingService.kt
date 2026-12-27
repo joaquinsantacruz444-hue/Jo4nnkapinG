@@ -11,14 +11,16 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.random.Random
 
 class PingService : VpnService() {
     private var vpnInterface: ParcelFileDescriptor? = null
-    @Volatile private var running = false
+    private val running = AtomicBoolean(false)
     @Volatile private var pauseUntil = 0L
     private var salida: FileOutputStream? = null
+    private val candadoSalida = Any()
     private val udpSesiones = ConcurrentHashMap<String, DatagramSocket>()
     private val tcpSesiones = ConcurrentHashMap<String, TcpSesion>()
 
@@ -40,7 +42,7 @@ class PingService : VpnService() {
             "STOP" -> { stopVpn(); stopSelf(); return START_NOT_STICKY }
             "PAUSE" -> {
                 val ms = intent.getLongExtra("duration", 0L)
-                if (!running) thread { establecer() }
+                if (!running.get()) thread { establecer() }
                 if (ms <= 0L) { pauseUntil = 0L; return START_STICKY }
                 val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
                 val activa = prefs.getString("escena_activa", "") ?: ""
@@ -59,30 +61,34 @@ class PingService : VpnService() {
                 return START_STICKY
             }
         }
-        if (!running) thread { establecer() }
+        if (!running.get()) thread { establecer() }
         return START_STICKY
     }
 
-    @Synchronized
     private fun establecer() {
-        if (running) return
+        if (!running.compareAndSet(false, true)) return
+        val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
+        val apps = prefs.getStringSet("apps", emptySet()) ?: emptySet()
         val builder = Builder()
             .setSession("JoannkaPing")
             .addAddress("10.0.0.2", 32)
-            .addAddress("fd00::2", 128)
             .addDnsServer("8.8.8.8")
             .addRoute("0.0.0.0", 0)
-            .addRoute("::", 0)
             .setMtu(1500)
             .setBlocking(true)
-        try { builder.addDisallowedApplication(packageName) } catch (e: Exception) {}
+        if (apps.isEmpty()) {
+            try { builder.addDisallowedApplication(packageName) } catch (e: Exception) {}
+        } else {
+            for (app in apps) {
+                try { builder.addAllowedApplication(app) } catch (e: Exception) {}
+            }
+        }
         vpnInterface = try { builder.establish() } catch (e: Exception) { null }
-        val fd = vpnInterface ?: return
-        running = true
+        val fd = vpnInterface ?: run { running.set(false); return }
         salida = FileOutputStream(fd.fileDescriptor)
         val input = FileInputStream(fd.fileDescriptor)
         val buffer = ByteArray(32767)
-        while (running) {
+        while (running.get()) {
             val length = try { input.read(buffer) } catch (e: Exception) { break }
             if (length <= 0) continue
             procesar(buffer.copyOf(length))
@@ -117,7 +123,7 @@ class PingService : VpnService() {
             val s = socket
             thread {
                 val buf = ByteArray(32767)
-                while (running && !s.isClosed) {
+                while (running.get() && !s.isClosed) {
                     try {
                         val resp = DatagramPacket(buf, buf.size); s.receive(resp)
                         escribir(armarUdp(dstIp, srcIp, dstPort, srcPort, buf.copyOf(resp.length)))
@@ -169,7 +175,7 @@ class PingService : VpnService() {
                         }
                         val entrada = s.socket.getInputStream()
                         val buf = ByteArray(1400)
-                        while (running && !s.socket.isClosed) {
+                        while (running.get() && !s.socket.isClosed) {
                             val n = entrada.read(buf)
                             if (n < 0) break
                             enviarTcp(s, 0x18, buf.copyOf(n))
@@ -228,7 +234,7 @@ class PingService : VpnService() {
     }
 
     private fun escribir(paquete: ByteArray) {
-        synchronized(this) { try { salida?.write(paquete) } catch (e: Exception) {} }
+        synchronized(candadoSalida) { try { salida?.write(paquete) } catch (e: Exception) {} }
     }
 
     private fun leer32(p: ByteArray, o: Int): Long =
@@ -291,7 +297,7 @@ class PingService : VpnService() {
     }
 
     private fun stopVpn() {
-        running = false; pauseUntil = 0L
+        running.set(false); pauseUntil = 0L
         for (s in udpSesiones.values) try { s.close() } catch (e: Exception) {}
         for (s in tcpSesiones.values) try { s.socket.close() } catch (e: Exception) {}
         udpSesiones.clear(); tcpSesiones.clear()
