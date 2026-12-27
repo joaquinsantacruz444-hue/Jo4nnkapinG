@@ -227,7 +227,8 @@ class PingService : VpnService() {
         p = WindowManager.LayoutParams(dp(tam), dp(tam),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
-        p.gravity = Gravity.TOP or Gravity.START; p.x = dp(16); p.y = dp(120)
+        p.gravity = Gravity.TOP or Gravity.START; p.x = dp(16); p.y = dp(120)       
+        Toast.makeText(this, "Servicio creado", Toast.LENGTH_LONG).show()
         crearBurbuja(); crearPanel(); wm.addView(burbuja, p)
         Thread { establecer(false) }.start()
     }
