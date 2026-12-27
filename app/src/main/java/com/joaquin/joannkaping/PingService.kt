@@ -30,6 +30,7 @@ class PingService : VpnService() {
         val socket = Socket()
         var serverSeq: Long = Random.nextInt(100000, 2000000000).toLong()
         var serverNext: Long = serverSeq + 1
+        var esperado: Long = clientSeq
         @Volatile var conectado = false
         val pendientes = mutableListOf<ByteArray>()
     }
@@ -143,7 +144,7 @@ class PingService : VpnService() {
         val offset = ((p[ihl + 12].toInt() shr 4) and 0xF) * 4
         val flags = p[ihl + 13].toInt() and 0xFF
         val datosInicio = ihl + offset
-        val datos = if (fin > datosInicio) p.copyOfRange(datosInicio, fin) else ByteArray(0)
+        var datos = if (fin > datosInicio) p.copyOfRange(datosInicio, fin) else ByteArray(0)
         val clave = "$srcPort-${ipStr(dstIp)}-$dstPort"
         val syn = flags and 0x02 != 0; val ackF = flags and 0x10 != 0
         val finF = flags and 0x01 != 0; val rstF = flags and 0x04 != 0
@@ -159,11 +160,13 @@ class PingService : VpnService() {
                 thread {
                     try {
                         protect(s.socket)
+                        s.socket.tcpNoDelay = true
                         s.socket.connect(InetSocketAddress(InetAddress.getByAddress(dstIp), dstPort), 10000)
                         s.conectado = true
-                        enviarTcp(s, 0x12, ByteArray(0)) // SYN+ACK
+                        enviarTcp(s, 0x12, ByteArray(0))
                         synchronized(s.pendientes) {
                             for (d in s.pendientes) s.socket.getOutputStream().write(d)
+                            s.socket.getOutputStream().flush()
                             s.pendientes.clear()
                         }
                         val entrada = s.socket.getInputStream()
@@ -171,13 +174,13 @@ class PingService : VpnService() {
                         while (running && !s.socket.isClosed) {
                             val n = entrada.read(buf)
                             if (n < 0) break
-                            enviarTcp(s, 0x18, buf.copyOf(n)) // PSH+ACK
+                            enviarTcp(s, 0x18, buf.copyOf(n))
                             s.serverNext += n
                         }
-                        enviarTcp(s, 0x11, ByteArray(0)) // FIN+ACK
+                        enviarTcp(s, 0x11, ByteArray(0))
                         s.serverNext += 1
                     } catch (e: Exception) {
-                        enviarTcp(s, 0x14, ByteArray(0)) // RST+ACK
+                        enviarTcp(s, 0x14, ByteArray(0))
                     }
                 }
             } else if (sesion.conectado) {
@@ -188,21 +191,34 @@ class PingService : VpnService() {
 
         val sesion = tcpSesiones[clave] ?: return
         if (datos.isNotEmpty()) {
-            sesion.clientSeq = seq + datos.size
+            synchronized(sesion) {
+                if (seq + datos.size <= sesion.esperado) {
+                    enviarTcp(sesion, 0x10, ByteArray(0)); return
+                }
+                if (seq > sesion.esperado) {
+                    enviarTcp(sesion, 0x10, ByteArray(0)); return
+                }
+                if (seq < sesion.esperado) {
+                    datos = datos.copyOfRange((sesion.esperado - seq).toInt(), datos.size)
+                }
+                sesion.esperado += datos.size
+                sesion.clientSeq = sesion.esperado
+            }
+            val datosFinales = datos
             val escribirDatos = {
                 try {
                     if (sesion.conectado) {
-                        sesion.socket.getOutputStream().write(datos)
+                        sesion.socket.getOutputStream().write(datosFinales)
                         sesion.socket.getOutputStream().flush()
-                    } else synchronized(sesion.pendientes) { sesion.pendientes.add(datos) }
+                    } else synchronized(sesion.pendientes) { sesion.pendientes.add(datosFinales) }
                 } catch (e: Exception) {}
-                enviarTcp(sesion, 0x10, ByteArray(0)) // ACK
+                enviarTcp(sesion, 0x10, ByteArray(0))
             }
             val falta = pauseUntil - System.currentTimeMillis()
             if (falta > 0) thread { Thread.sleep(falta); escribirDatos() } else escribirDatos()
         }
         if (finF) {
-            sesion.clientSeq = seq + datos.size + 1
+            sesion.clientSeq = sesion.esperado + 1
             enviarTcp(sesion, 0x10, ByteArray(0))
             try { sesion.socket.shutdownOutput() } catch (e: Exception) {}
         }
@@ -246,14 +262,17 @@ class PingService : VpnService() {
         srcIp: ByteArray, dstIp: ByteArray, srcPort: Int, dstPort: Int,
         seq: Long, ack: Long, flags: Int, datos: ByteArray
     ): ByteArray {
-        val t = ByteArray(20 + datos.size)
+        val esSyn = flags and 0x02 != 0
+        val cabecera = if (esSyn) 24 else 20
+        val t = ByteArray(cabecera + datos.size)
         t[0] = (srcPort shr 8).toByte(); t[1] = srcPort.toByte()
         t[2] = (dstPort shr 8).toByte(); t[3] = dstPort.toByte()
         for (i in 0..3) t[4 + i] = (seq shr (24 - i * 8)).toByte()
         for (i in 0..3) t[8 + i] = (ack shr (24 - i * 8)).toByte()
-        t[12] = 0x50; t[13] = flags.toByte()
+        t[12] = ((cabecera / 4) shl 4).toByte(); t[13] = flags.toByte()
         t[14] = 0xFF.toByte(); t[15] = 0xFF.toByte()
-        System.arraycopy(datos, 0, t, 20, datos.size)
+        if (esSyn) { t[20] = 2; t[21] = 4; t[22] = 0x05; t[23] = 0xB4.toByte() }
+        System.arraycopy(datos, 0, t, cabecera, datos.size)
         val pseudo = ByteArray(12 + t.size)
         System.arraycopy(srcIp, 0, pseudo, 0, 4); System.arraycopy(dstIp, 0, pseudo, 4, 4)
         pseudo[9] = 6; pseudo[10] = (t.size shr 8).toByte(); pseudo[11] = t.size.toByte()
