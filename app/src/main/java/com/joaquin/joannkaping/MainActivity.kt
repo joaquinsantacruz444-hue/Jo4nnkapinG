@@ -33,11 +33,10 @@ class MainActivity : Activity() {
     }
     override fun onCreate(b: Bundle?) { super.onCreate(b); inicio() }
     fun sel(): MutableSet<String> = HashSet(prefs.getStringSet("apps", emptySet()) ?: emptySet())
-    fun nombreDe(pkg: String): String = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() } catch (e: Exception) { pkg }
+    fun nombreDe(p: String) = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(p, 0)).toString() } catch (e: Exception) { p }
 
     fun inicio() {
-        val (raiz, col) = pantalla("Joannka Ping")
-        val card = tarjeta()
+        val (raiz, col) = pantalla("Joannka Ping"); val card = tarjeta()
         card.addView(tx("⚡  Conexión básica", 17f, Color.GRAY))
         card.addView(tx("Apps seleccionadas", 19f).apply { setPadding(0, dp(10), 0, 0) })
         var sub = "Ninguna, toca para elegir"
@@ -57,11 +56,7 @@ class MainActivity : Activity() {
         util.addView(tx("Personalización avanzada", 17f))
         util.addView(tx("◎  Botón flotante", 16f, Color.GRAY).apply { setPadding(0, dp(16), 0, 0) })
         util.addView(tx("Activación rápida", 17f).apply { setPadding(0, dp(20), 0, 0) })
-        val fila = LinearLayout(this)
-        for (t in listOf("📳\nAgitar teléfono", "🔊\nBotón de volumen")) fila.addView(tx(t, 15f, Color.GRAY).apply {
-            gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, -2, 1f); setPadding(0, dp(12), 0, 0)
-        })
-        util.addView(fila)
+        util.addView(tx("📳 Agitar teléfono    🔊 Botón de volumen", 15f, Color.GRAY).apply { setPadding(0, dp(12), 0, 0) })
         util.addView(tx("Utilidades de pantalla", 17f).apply { setPadding(0, dp(20), 0, 0) })
         util.addView(tx("◎  Mira", 16f, Color.GRAY).apply { setPadding(0, dp(12), 0, 0) })
         col.addView(util)
@@ -81,8 +76,7 @@ class MainActivity : Activity() {
             val chk = CheckBox(this); chk.text = "$nombre\n$pkg"; chk.textSize = 16f; chk.setTextColor(Color.WHITE)
             chk.isChecked = sel().contains(pkg); chk.setPadding(dp(8), dp(12), dp(8), dp(12))
             chk.setOnCheckedChangeListener { _, v ->
-                val s = sel(); if (v) s.add(pkg) else s.remove(pkg)
-                prefs.edit().putStringSet("apps", s).apply()
+                val s = sel(); if (v) s.add(pkg) else s.remove(pkg); prefs.edit().putStringSet("apps", s).apply()
             }
             col.addView(chk)
         }
@@ -92,8 +86,7 @@ class MainActivity : Activity() {
     fun impairs() {
         val (raiz, col) = pantalla("Lista de Impair")
         col.addView(tx("Todo     Creados por ti", 17f, Color.parseColor("#1E90FF")).apply { setPadding(0, dp(16), 0, dp(6)) })
-        val activa = prefs.getString("escena_activa", "") ?: ""
-        val card = tarjeta()
+        val activa = prefs.getString("escena_activa", "") ?: ""; val card = tarjeta()
         card.addView(tx("Bloqueo total" + if (activa.isEmpty()) "  ✓" else "", 19f))
         card.addView(tx("Descarta todos los paquetes...", 15f, Color.GRAY))
         card.addView(tx("☁ Joannka Ping", 14f, Color.GRAY).apply { setPadding(0, dp(6), 0, 0) })
@@ -179,53 +172,48 @@ class MainActivity : Activity() {
         }
         col.addView(filaDir)
         col.addView(tx("Parámetros", 20f).apply { setPadding(0, dp(16), 0, 0) })
-        var s = seccion(col, "🕐  Retardo de red")
-        deslizador(s, dir, "ret_base", "Retardo base", 2000, "ms")
-        deslizador(s, dir, "ret_var", "Variación", 1000, "ms")
-        deslizador(s, dir, "ret_pico_prob", "Probabilidad de pico", 100, "%")
-        deslizador(s, dir, "ret_pico_dur", "Duración del pico", 5000, "ms")
-        s = seccion(col, "✕  Pérdida de paquetes")
-        deslizador(s, dir, "per_aleatoria", "Pérdida aleatoria", 100, "%")
-        deslizador(s, dir, "per_consecutiva", "Pérdida consecutiva", 100, "%")
-        deslizador(s, dir, "per_duracion", "Duración", 5000, "ms")
-        deslizador(s, dir, "per_paso", "Paso de paquetes", 100, "")
-        s = seccion(col, "⏸  Pausas de conexión")
-        deslizador(s, dir, "pau_prob", "Probabilidad de pausa", 100, "%")
-        deslizador(s, dir, "pau_duracion", "Duración de la pausa", 5000, "ms")
-        s = seccion(col, "◐  Velocidad y cola")
-        deslizador(s, dir, "vel_limite", "Límite de velocidad", 10000, "kbps")
-        deslizador(s, dir, "vel_cola", "Retardo en cola", 2000, "ms")
-        deslizador(s, dir, "vel_congestion", "Pérdida por congestión", 100, "%")
-        s = seccion(col, "⇅  Reordenación y duplicación")
-        deslizador(s, dir, "reo_prob", "Probabilidad de reordenación", 100, "%")
-        deslizador(s, dir, "reo_ventana", "Ventana", 50, "")
-        deslizador(s, dir, "reo_duplicacion", "Duplicación", 100, "%")
-        s = seccion(col, "▦  Retención"); interruptor(s, dir, "retener_udp", "Retener paquetes UDP")
+        val secciones = listOf(
+            "🕐  Retardo de red" to listOf(
+                arrayOf("ret_base", "Retardo base", "2000", "ms"), arrayOf("ret_var", "Variación", "1000", "ms"),
+                arrayOf("ret_pico_prob", "Probabilidad de pico", "100", "%"), arrayOf("ret_pico_dur", "Duración del pico", "5000", "ms")),
+            "✕  Pérdida de paquetes" to listOf(
+                arrayOf("per_aleatoria", "Pérdida aleatoria", "100", "%"), arrayOf("per_consecutiva", "Pérdida consecutiva", "100", "%"),
+                arrayOf("per_duracion", "Duración", "5000", "ms"), arrayOf("per_paso", "Paso de paquetes", "100", "")),
+            "⏸  Pausas de conexión" to listOf(
+                arrayOf("pau_prob", "Probabilidad de pausa", "100", "%"), arrayOf("pau_duracion", "Duración de la pausa", "5000", "ms")),
+            "◐  Velocidad y cola" to listOf(
+                arrayOf("vel_limite", "Límite de velocidad", "10000", "kbps"), arrayOf("vel_cola", "Retardo en cola", "2000", "ms"),
+                arrayOf("vel_congestion", "Pérdida por congestión", "100", "%")),
+            "⇅  Reordenación y duplicación" to listOf(
+                arrayOf("reo_prob", "Probabilidad de reordenación", "100", "%"), arrayOf("reo_ventana", "Ventana", "50", ""),
+                arrayOf("reo_duplicacion", "Duplicación", "100", "%")),
+            "◷  Ciclo actividad / descanso" to listOf(
+                arrayOf("ciclo_activo", "Actividad", "60", "s"), arrayOf("ciclo_descanso", "Descanso", "60", "s"))
+        )
+        for ((titulo, campos) in secciones) {
+            val s = seccion(col, titulo)
+            for (c in campos) deslizador(s, dir, c[0], c[1], c[2].toInt(), c[3])
+        }
+        var s = seccion(col, "▦  Retención"); interruptor(s, dir, "retener_udp", "Retener paquetes UDP")
         s = seccion(col, "▤  Búfer"); chips(s, dir, "bufer", listOf("Pequeña", "Estándar", "Grande"))
-        s = seccion(col, "◷  Ciclo actividad / descanso")
-        deslizador(s, dir, "ciclo_activo", "Actividad", 60, "s")
-        deslizador(s, dir, "ciclo_descanso", "Descanso", 60, "s")
         col.addView(tx("Aplicar a", 20f).apply { setPadding(0, dp(20), 0, 0) })
         s = seccion(col, "🛡  Protocolo")
-        s.addView(tx("Puedes seleccionar varios protocolos. Si no seleccionas ninguno, las reglas se aplican a todos.", 15f, Color.GRAY).apply { setPadding(0, dp(10), 0, 0) })
+        s.addView(tx("Si no seleccionas ninguno, se aplica a todos.", 15f, Color.GRAY).apply { setPadding(0, dp(10), 0, 0) })
         chips(s, dir, "protocolo", listOf("TCP", "UDP", "ICMP"))
         s = seccion(col, "▦  Dirección del servidor")
-        s.addView(tx("También admite rangos IP, p. ej., 198.51.100.0/24", 15f, Color.GRAY).apply { setPadding(0, dp(10), 0, dp(6)) })
-        val etIp = campo(s, dir, "ip", "Dirección IP o rango...")
+        val etIp = campo(s, dir, "ip", "Dirección IP o rango, ej. 198.51.100.0/24")
         s = seccion(col, "⚙  Puerto")
-        s.addView(tx("También admite rangos de puertos, p. ej., 7000-8000", 15f, Color.GRAY).apply { setPadding(0, dp(10), 0, dp(6)) })
-        val etPuerto = campo(s, dir, "puerto", "Puerto o rango de puertos...")
+        val etPuerto = campo(s, dir, "puerto", "Puerto o rango, ej. 7000-8000")
         s = seccion(col, "▣  Tamaño (bytes)")
-        s.addView(tx("Parte del paquete a medir: Paquete completo", 16f, Color.GRAY).apply { setPadding(0, dp(10), 0, dp(6)) })
         deslizador(s, dir, "tam_min", "Mín.", 1500, "B"); deslizador(s, dir, "tam_max", "Máx.", 1500, "B")
         s = seccion(col, "⧉  Modo de coincidencia")
-        interruptor(s, dir, "modo_excepto", "Aplicar a todo el tráfico excepto al que coincida con los filtros anteriores")
+        interruptor(s, dir, "modo_excepto", "Aplicar a todo excepto lo que coincida")
         val btn = Button(this); btn.text = "Guardar"; btn.textSize = 18f; btn.setTextColor(Color.WHITE)
         btn.background = fondoDe("#00C853", 14, resources.displayMetrics.density)
         btn.layoutParams = LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(10) }
         btn.setOnClickListener {
             val nombre = etNombre.text.toString().trim()
-            if (nombre.isEmpty()) { Toast.makeText(this, "Ponle un nombre a la escena", Toast.LENGTH_LONG).show(); return@setOnClickListener }
+            if (nombre.isEmpty()) { Toast.makeText(this, "Ponle un nombre", Toast.LENGTH_LONG).show(); return@setOnClickListener }
             prefs.edit().putString("escena_nombre", nombre).putString("escena_desc", etDesc.text.toString())
                 .putString("escena_activa", nombre).putString("esc_${dir}_ip", etIp.text.toString())
                 .putString("esc_${dir}_puerto", etPuerto.text.toString()).apply()
@@ -237,7 +225,7 @@ class MainActivity : Activity() {
     fun ajustes() {
         val (raiz, col) = pantalla("Ajustes"); val card = tarjeta()
         card.addView(tx("Botón flotante", 17f))
-        card.addView(tx("El tamaño y bloquear posición se ajustan desde la burbuja, dejándola presionada.", 15f, Color.GRAY).apply { setPadding(0, dp(8), 0, 0) })
+        card.addView(tx("Tamaño y posición se ajustan dejando presionada la burbuja.", 15f, Color.GRAY).apply { setPadding(0, dp(8), 0, 0) })
         col.addView(card); raiz.addView(barra(2)); setContentView(raiz)
     }
     fun barra(activa: Int): LinearLayout {
@@ -253,195 +241,20 @@ class MainActivity : Activity() {
         return fila
     }
     fun iniciar() {
-        if (sel().isEmpty()) { Toast.makeText(this, "Elige al menos una app, por ejemplo Free Fire", Toast.LENGTH_LONG).show(); apps(); return }
+        if (sel().isEmpty()) { Toast.makeText(this, "Elige al menos una app", Toast.LENGTH_LONG).show(); apps(); return }
         if (!Settings.canDrawOverlays(this)) {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            Toast.makeText(this, "Activa el permiso y regresa", Toast.LENGTH_LONG).show()
         } else {
             val vpn = VpnService.prepare(this)
             if (vpn != null) startActivityForResult(vpn, 1) else flotar()
         }
     }
-    package com.joaquin.joannkaping
-import android.app.*
-import android.content.*
-import android.graphics.*
-import android.graphics.drawable.GradientDrawable
-import android.net.VpnService
-import android.os.*
-import android.view.*
-import android.widget.*
-
-class PingService : VpnService() {
-    var tunel: ParcelFileDescriptor? = null
-    var ventana: WindowManager? = null
-    var burbuja: TextView? = null
-    var panel: LinearLayout? = null
-    var params: WindowManager.LayoutParams? = null
-    var ocupado = false; var tamano = 64; var bloqueado = false
-    var txtDur: TextView? = null; var txtImpair: TextView? = null; var modoDur = true
-    val prefs by lazy { getSharedPreferences("joannka", MODE_PRIVATE) }
-    fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    fun decimas() = prefs.getInt("decimas", 12)
-    fun textoDur(): String { val d = decimas(); return if (modoDur) "${d / 10},${d % 10}" else "Duración" }
-    fun nombreImpair(): String { val a = prefs.getString("escena_activa", "") ?: ""; return if (a.isEmpty()) "Bloqueo total" else a }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (tunel == null) {
-            var builder = Builder().setSession("Joannka Ping").addAddress("10.8.0.2", 32).addRoute("0.0.0.0", 0)
-            val apps = prefs.getStringSet("apps", emptySet()) ?: emptySet()
-            for (a in apps) try { builder = builder.addAllowedApplication(a) } catch (e: Exception) {}
-            tunel = builder.establish()
-        }
-        if (burbuja == null) mostrarBurbuja()
-        return START_STICKY
+    fun flotar() {
+        stopService(Intent(this, PingService::class.java)); startService(Intent(this, PingService::class.java))
+        Toast.makeText(this, "VPN conectada", Toast.LENGTH_SHORT).show()
     }
-    fun mostrarBurbuja() {
-        ventana = getSystemService(WINDOW_SERVICE) as WindowManager
-        tamano = prefs.getInt("tamano", 64)
-        val tv = TextView(this); tv.text = "🐱"; tv.textSize = tamano * 0.45f; tv.gravity = Gravity.CENTER
-        tv.setTextColor(Color.WHITE)
-        tv.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#1E90FF")) }
-        burbuja = tv
-        val tipo = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
-        params = WindowManager.LayoutParams(dp(tamano), dp(tamano), tipo, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
-        params!!.gravity = Gravity.TOP or Gravity.START
-        params!!.x = prefs.getInt("posx", dp(20)); params!!.y = prefs.getInt("posy", dp(300))
-        ventana!!.addView(tv, params)
-        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var movio = false; var presionado = 0L
-        tv.setOnTouchListener { _, ev ->
-            when (ev.action) {
-                MotionEvent.ACTION_DOWN -> { downX = ev.rawX; downY = ev.rawY; startX = params!!.x; startY = params!!.y; movio = false; presionado = System.currentTimeMillis(); true }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (ev.rawX - downX).toInt(); val dy = (ev.rawY - downY).toInt()
-                    if (Math.abs(dx) > 12 || Math.abs(dy) > 12) movio = true
-                    if (movio) { params!!.x = startX + dx; params!!.y = startY + dy; ventana!!.updateViewLayout(tv, params) }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    prefs.edit().putInt("posx", params!!.x).putInt("posy", params!!.y).apply()
-                    if (!movio) { if (System.currentTimeMillis() - presionado > 600) menu() else alternarPanel() }
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-    fun alternarPanel() { if (panel == null) mostrarPanel() else quitarPanel() }
-    fun quitarPanel() { panel?.let { try { ventana!!.removeView(it) } catch (e: Exception) {} }; panel = null; txtDur = null; txtImpair = null }
-    fun refrescar() { txtDur?.text = textoDur(); txtImpair?.text = nombreImpair() }
-    fun mostrarPanel() {
-        val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dp(16), dp(14), dp(16), dp(14))
-        col.background = fondoDe("#111111", 20, resources.displayMetrics.density)
-        fun filaIcono(icono: String, titulo: String, sub: String): TextView {
-            val t = TextView(this); t.text = "$icono   $titulo\n       $sub"; t.textSize = 17f; t.setTextColor(Color.WHITE)
-            t.setPadding(0, dp(12), 0, dp(12)); col.addView(t); return t
-        }
-        txtImpair = TextView(this); txtImpair!!.text = nombreImpair(); txtImpair!!.textSize = 15f; txtImpair!!.setTextColor(Color.GRAY)
-        col.addView(txtImpair)
-        val go = Button(this); go.text = "▶  GO"; go.textSize = 19f; go.setTextColor(Color.WHITE)
-        go.background = fondoDe("#00C853", 14, resources.displayMetrics.density)
-        go.layoutParams = LinearLayout.LayoutParams(dp(230), dp(54)).apply { topMargin = dp(8) }
-        go.setOnClickListener { bloquear() }; col.addView(go)
-        txtDur = filaIcono("🕐", textoDur(), "Duración")
-        txtDur!!.setOnClickListener { modoDur = !modoDur; refrescar() }
-        val fila = LinearLayout(this)
-        val menos = Button(this); menos.text = "−"; menos.textSize = 20f; menos.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        menos.setOnClickListener { prefs.edit().putInt("decimas", (decimas() - 1).coerceAtLeast(1)).apply(); modoDur = true; refrescar() }
-        val mas = Button(this); mas.text = "+"; mas.textSize = 20f; mas.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        mas.setOnClickListener { prefs.edit().putInt("decimas", (decimas() + 1).coerceAtMost(100)).apply(); modoDur = true; refrescar() }
-        fila.addView(menos); fila.addView(mas); col.addView(fila)
-        val apps = prefs.getStringSet("apps", emptySet()) ?: emptySet()
-        val nombreApp = try { val p = apps.firstOrNull() ?: ""; packageManager.getApplicationLabel(packageManager.getApplicationInfo(p, 0)).toString() } catch (e: Exception) { "Sin app" }
-        filaIcono("▦", nombreApp, "App de destino").setOnClickListener { abrirApp() }
-        filaIcono("▦", "Bloqueo total / Escena", "Impair").setOnClickListener { abrirApp() }
-        filaIcono("⚙", "Ajustes", "").setOnClickListener { abrirApp() }
-        val cerrar = TextView(this); cerrar.text = "✕  Cerrar panel"; cerrar.textSize = 16f; cerrar.setTextColor(Color.GRAY)
-        cerrar.setPadding(0, dp(14), 0, dp(4)); cerrar.setOnClickListener { quitarPanel() }; col.addView(cerrar)
-        panel = col
-        val tipo = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
-        val p = WindowManager.LayoutParams(-2, -2, tipo, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
-        p.gravity = Gravity.TOP or Gravity.START
-        p.x = (params!!.x + dp(tamano + 8)).coerceAtMost(resources.displayMetrics.widthPixels - dp(275)); p.y = params!!.y
-        ventana!!.addView(col, p)
-    }
-    fun abrirApp() { quitarPanel(); val i = Intent(this, MainActivity::class.java); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i) }
-    fun menu() {
-        val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dp(16), dp(14), dp(16), dp(14)); col.background = fondoDe("#111111", 20, resources.displayMetrics.density)
-        fun item(t: String, accion: () -> Unit) {
-            val tv = TextView(this); tv.text = t; tv.textSize = 17f; tv.setTextColor(Color.WHITE); tv.setPadding(0, dp(12), 0, dp(12))
-            tv.setOnClickListener { quitarPanel(); accion() }; col.addView(tv)
-        }
-        item("＋  Más grande") { cambiarTamano(10) }
-        item("－  Más chica") { cambiarTamano(-10) }
-        item("🔒  Bloquear posición") { toast("Posición guardada") }
-        item("✕  Cerrar burbuja") { detenerTodo() }
-        panel = col
-        val tipo = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
-        val p = WindowManager.LayoutParams(-2, -2, tipo, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
-        p.gravity = Gravity.TOP or Gravity.START; p.x = params!!.x; p.y = params!!.y + dp(tamano + 8)
-        ventana!!.addView(col, p)
-    }
-    fun cambiarTamano(delta: Int) {
-        tamano = (tamano + delta).coerceIn(44, 110); prefs.edit().putInt("tamano", tamano).apply()
-        params!!.width = dp(tamano); params!!.height = dp(tamano); burbuja!!.textSize = tamano * 0.45f
-        ventana!!.updateViewLayout(burbuja, params)
-    }
-    fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
-    fun detenerTodo() {
-        quitarPanel(); burbuja?.let { try { ventana!!.removeView(it) } catch (e: Exception) {} }; burbuja = null
-        try { tunel?.close() } catch (e: Exception) {}; tunel = null; stopSelf()
-    }
-    fun ponerBloqueo(bloquear: Boolean) {
-        if (bloqueado == bloquear) return; bloqueado = bloquear
-        var builder = Builder().setSession("Joannka Ping").addAddress("10.8.0.2", 32)
-        if (bloquear) builder = builder.addRoute("0.0.0.0", 0)
-        val apps = prefs.getStringSet("apps", emptySet()) ?: emptySet()
-        for (a in apps) try { builder = builder.addAllowedApplication(a) } catch (e: Exception) {}
-        val nuevo = builder.establish(); val viejo = tunel; tunel = nuevo
-        try { viejo?.close() } catch (e: Exception) {}
-    }
-    fun bloquear() {
-        if (ocupado) return; ocupado = true
-        val total = decimas(); val activa = prefs.getString("escena_activa", "") ?: ""
-        Thread {
-            if (activa.isEmpty()) {
-                Handler(Looper.getMainLooper()).post { ponerBloqueo(true) }
-                var queda = total
-                while (queda > 0) {
-                    val q = queda
-                    Handler(Looper.getMainLooper()).post { txtDur?.text = "${q / 10},${q % 10}" }
-                    Thread.sleep(100); queda--
-                }
-                Handler(Looper.getMainLooper()).post { ponerBloqueo(false); refrescar() }
-            } else {
-                val ret = prefs.getInt("esc_subida_ret_base", 0)
-                val pauProb = prefs.getInt("esc_subida_pau_prob", 0)
-                val pauDur = prefs.getInt("esc_subida_pau_duracion", 0)
-                val per = prefs.getInt("esc_subida_per_aleatoria", 0)
-                val vel = prefs.getInt("esc_subida_vel_limite", 0)
-                var corte = maxOf(ret, pauDur * pauProb / 100, per * 15)
-                if (vel in 1..500) corte = maxOf(corte, 600)
-                corte = corte.coerceIn(150, 2000)
-                val fin = System.currentTimeMillis() + total * 100L
-                while (System.currentTimeMillis() < fin) {
-                    Handler(Looper.getMainLooper()).post { ponerBloqueo(true) }
-                    Thread.sleep(minOf(corte.toLong(), maxOf(0L, fin - System.currentTimeMillis())))
-                    if (System.currentTimeMillis() >= fin) break
-                    Handler(Looper.getMainLooper()).post { ponerBloqueo(false) }
-                    Thread.sleep(minOf(300L, maxOf(0L, fin - System.currentTimeMillis())))
-                    val q = ((fin - System.currentTimeMillis()) / 100).toInt()
-                    Handler(Looper.getMainLooper()).post { txtDur?.text = "${q / 10},${q % 10}" }
-                }
-                Handler(Looper.getMainLooper()).post { ponerBloqueo(false); refrescar() }
-            }
-            ocupado = false
-        }.start()
-    }
-    override fun onDestroy() {
-        quitarPanel(); burbuja?.let { try { ventana!!.removeView(it) } catch (e: Exception) {} }
-        try { tunel?.close() } catch (e: Exception) {}; super.onDestroy()
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req == 1 && res == RESULT_OK) flotar()
     }
 }
