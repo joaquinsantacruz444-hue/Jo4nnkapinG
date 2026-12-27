@@ -29,6 +29,7 @@ class BubbleService : Service() {
     private var ejecutarHastaDetener = false
     private var bloqueado = false
     private var pausadoFijo = false
+    private var finConteo = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -98,16 +99,28 @@ class BubbleService : Service() {
             bubble.text = if (pausadoFijo) "■" else "🚀"
             return
         }
+        // Segundo toque mientras cuenta: cortar, no reiniciar
+        if (System.currentTimeMillis() < finConteo) {
+            finConteo = 0L
+            handler.removeCallbacksAndMessages(null)
+            enviarPausa(0L)
+            bubble.text = "🚀"
+            return
+        }
         enviarPausa(durationMs)
-        val fin = System.currentTimeMillis() + durationMs
+        finConteo = System.currentTimeMillis() + durationMs
+        val fin = finConteo
         handler.removeCallbacksAndMessages(null)
         handler.post(object : Runnable {
             override fun run() {
                 val falta = fin - System.currentTimeMillis()
-                if (falta > 0) {
+                if (falta > 0 && finConteo == fin) {
                     bubble.text = String.format("%.1f", falta / 1000.0).replace(".", ",")
                     handler.postDelayed(this, 100)
-                } else bubble.text = "🚀"
+                } else if (finConteo == fin) {
+                    finConteo = 0L
+                    bubble.text = "🚀"
+                }
             }
         })
     }
