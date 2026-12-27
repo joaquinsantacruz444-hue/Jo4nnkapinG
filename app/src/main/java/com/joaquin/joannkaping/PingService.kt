@@ -37,6 +37,37 @@ class PingService : VpnService() {
         val pendientes = mutableListOf<ByteArray>()
     }
 
+    private fun buscarValor(palabras: List<String>): Long {
+        val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
+        var mayor = 0L
+        for ((clave, valor) in prefs.all) {
+            val k = clave.lowercase()
+            val numero: Long? = when (valor) {
+                is Int -> valor.toLong()
+                is Long -> valor
+                is Float -> valor.toLong()
+                is String -> valor.toLongOrNull()
+                else -> null
+            }
+            if (numero != null && palabras.any { k.contains(it) }) {
+                if (numero > mayor) mayor = numero
+            }
+            if (valor is String && valor.length > 20) {
+                val texto = valor.lowercase()
+                for (palabra in palabras) {
+                    var i = texto.indexOf(palabra)
+                    while (i >= 0) {
+                        val resto = texto.substring(i + palabra.length).take(30)
+                        val n = Regex("\\d+").find(resto)?.value?.toLongOrNull()
+                        if (n != null && n > mayor) mayor = n
+                        i = texto.indexOf(palabra, i + 1)
+                    }
+                }
+            }
+        }
+        return mayor
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             "STOP" -> { stopVpn(); stopSelf(); return START_NOT_STICKY }
@@ -44,19 +75,11 @@ class PingService : VpnService() {
                 val ms = intent.getLongExtra("duration", 0L)
                 if (!running.get()) thread { establecer() }
                 if (ms <= 0L) { pauseUntil = 0L; return START_STICKY }
-                val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
-                val activa = prefs.getString("escena_activa", "") ?: ""
                 var duracion = ms
-                if (activa.isNotEmpty()) {
-                    val prob = maxOf(
-                        prefs.getInt("esc_subida_pau_prob", 0),
-                        prefs.getInt("esc_subida_per_aleatoria", 0))
-                    if (prob in 1..99 && Random.nextInt(100) >= prob) return START_STICKY
-                    val durPausa = prefs.getInt("esc_subida_pau_duracion", 0)
-                    if (durPausa > 0) duracion = durPausa.toLong()
-                    val retardo = prefs.getInt("esc_subida_ret_base", 0)
-                    if (retardo > 0) duracion = retardo.toLong()
-                }
+                val retardo = buscarValor(listOf("retardo", "delay", "ret_base", "retbase"))
+                val pausaDur = buscarValor(listOf("pausa_dur", "pau_dur", "duracion_pausa"))
+                if (pausaDur > 0) duracion = pausaDur
+                if (retardo > 0) duracion = retardo
                 pauseUntil = System.currentTimeMillis() + duracion
                 return START_STICKY
             }
@@ -110,10 +133,10 @@ class PingService : VpnService() {
 
     private fun procesarIcmp(p: ByteArray, ihl: Int, fin: Int) {
         if (fin < ihl + 8) return
-        if (p[ihl].toInt() != 8) return // solo echo request
+        if (p[ihl].toInt() != 8) return
         val srcIp = p.copyOfRange(12, 16); val dstIp = p.copyOfRange(16, 20)
         val icmp = p.copyOfRange(ihl, fin)
-        icmp[0] = 0 // echo reply
+        icmp[0] = 0
         icmp[2] = 0; icmp[3] = 0
         val cs = checksum(icmp, 0, icmp.size)
         icmp[2] = (cs shr 8).toByte(); icmp[3] = cs.toByte()
