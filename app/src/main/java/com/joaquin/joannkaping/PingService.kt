@@ -2,7 +2,10 @@ package com.joaquin.joannkaping
 
 import android.content.Intent
 import android.net.VpnService
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.widget.Toast
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.DatagramPacket
@@ -15,6 +18,12 @@ import kotlin.concurrent.thread
 import kotlin.random.Random
 
 class PingService : VpnService() {
+    private fun aviso(t: String) {
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(this, t, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private var vpnInterface: ParcelFileDescriptor? = null
     @Volatile private var running = false
     @Volatile private var pauseUntil = 0L
@@ -79,8 +88,9 @@ class PingService : VpnService() {
             try { builder.addAllowedApplication(app) } catch (e: Exception) {}
         }
         vpnInterface = try { builder.establish() } catch (e: Exception) { null }
-        val fd = vpnInterface ?: return
+        val fd = vpnInterface ?: run { aviso("VPN no se pudo crear"); return }
         running = true
+        aviso("VPN creada, apps: " + apps.joinToString(","))
         salida = FileOutputStream(fd.fileDescriptor)
         val input = FileInputStream(fd.fileDescriptor)
         val buffer = ByteArray(32767)
@@ -152,6 +162,7 @@ class PingService : VpnService() {
         if (rstF) { tcpSesiones.remove(clave)?.let { try { it.socket.close() } catch (e: Exception) {} }; return }
 
         if (syn && !ackF) {
+            aviso("TCP intento " + ipStr(dstIp) + ":" + dstPort)
             var sesion = tcpSesiones[clave]
             if (sesion == null) {
                 sesion = TcpSesion(srcIp, dstIp, srcPort, dstPort, seq + 1)
@@ -159,10 +170,12 @@ class PingService : VpnService() {
                 val s = sesion
                 thread {
                     try {
-                        protect(s.socket)
+                        val protegido = protect(s.socket)
+                        aviso("protect=" + protegido)
                         s.socket.tcpNoDelay = true
                         s.socket.connect(InetSocketAddress(InetAddress.getByAddress(dstIp), dstPort), 10000)
                         s.conectado = true
+                        aviso("TCP ok " + ipStr(dstIp) + ":" + dstPort)
                         enviarTcp(s, 0x12, ByteArray(0))
                         synchronized(s.pendientes) {
                             for (d in s.pendientes) s.socket.getOutputStream().write(d)
@@ -174,12 +187,14 @@ class PingService : VpnService() {
                         while (running && !s.socket.isClosed) {
                             val n = entrada.read(buf)
                             if (n < 0) break
+                            aviso("TCP recibio " + n + " bytes")
                             enviarTcp(s, 0x18, buf.copyOf(n))
                             s.serverNext += n
                         }
                         enviarTcp(s, 0x11, ByteArray(0))
                         s.serverNext += 1
                     } catch (e: Exception) {
+                        aviso("TCP error: " + e.message)
                         enviarTcp(s, 0x14, ByteArray(0))
                     }
                 }
