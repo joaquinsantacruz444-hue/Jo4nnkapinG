@@ -102,9 +102,26 @@ class PingService : VpnService() {
         val totalLen = ((p[2].toInt() and 0xFF) shl 8) or (p[3].toInt() and 0xFF)
         val fin = minOf(totalLen, p.size)
         when (p[9].toInt()) {
+            1 -> procesarIcmp(p, ihl, fin)
             17 -> procesarUdp(p, ihl, fin)
             6 -> procesarTcp(p, ihl, fin)
         }
+    }
+
+    private fun procesarIcmp(p: ByteArray, ihl: Int, fin: Int) {
+        if (fin < ihl + 8) return
+        if (p[ihl].toInt() != 8) return // solo echo request
+        val srcIp = p.copyOfRange(12, 16); val dstIp = p.copyOfRange(16, 20)
+        val icmp = p.copyOfRange(ihl, fin)
+        icmp[0] = 0 // echo reply
+        icmp[2] = 0; icmp[3] = 0
+        val cs = checksum(icmp, 0, icmp.size)
+        icmp[2] = (cs shr 8).toByte(); icmp[3] = cs.toByte()
+        val falta = pauseUntil - System.currentTimeMillis()
+        if (falta > 0) thread {
+            Thread.sleep(falta)
+            escribir(armarIp(dstIp, srcIp, 1, icmp))
+        } else escribir(armarIp(dstIp, srcIp, 1, icmp))
     }
 
     private fun ipStr(ip: ByteArray) = ip.joinToString(".") { (it.toInt() and 0xFF).toString() }
