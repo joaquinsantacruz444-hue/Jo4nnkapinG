@@ -230,7 +230,7 @@ class PingService : VpnService() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         p.gravity = Gravity.TOP or Gravity.START; p.x = dp(16); p.y = dp(120)
         crearBurbuja(); crearPanel(); wm.addView(burbuja, p)
-        establecer(false)
+                Thread { establecer(false) }.start()
     }
 
     fun establecer(bloquear: Boolean) {
@@ -249,12 +249,12 @@ class PingService : VpnService() {
             Toast.makeText(this, "Error VPN: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
-    fun cortar() = establecer(true)
+        fun cortar() { Thread { establecer(true) }.start() }
     fun volver() {
         if (destruyendo) {
             try { tun?.close() } catch (e: Exception) { }
             tun = null
-        } else establecer(false)
+                } else Thread { establecer(false) }.start()
     }
 
     fun crearBurbuja() {
