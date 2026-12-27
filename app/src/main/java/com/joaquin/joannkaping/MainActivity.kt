@@ -3,11 +3,12 @@ import android.app.*
 import android.content.*
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
+import android.net.*
 import android.os.*
 import android.provider.Settings
 import android.view.*
 import android.widget.*
+import java.io.FileInputStream
 
 class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
@@ -24,15 +25,25 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 Toast.makeText(this, "Activa el permiso y regresa", Toast.LENGTH_LONG).show()
             } else {
-                startService(Intent(this, PingService::class.java))
-                Toast.makeText(this, "Flotando", Toast.LENGTH_SHORT).show()
+                val vpn = VpnService.prepare(this)
+                if (vpn != null) startActivityForResult(vpn, 1)
+                else flotar()
             }
         }
         stop.setOnClickListener { stopService(Intent(this, PingService::class.java)) }
     }
+    fun flotar() {
+        startService(Intent(this, PingService::class.java))
+        Toast.makeText(this, "Flotando", Toast.LENGTH_SHORT).show()
+    }
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req == 1 && res == RESULT_OK) flotar()
+        else Toast.makeText(this, "Sin permiso VPN no bloquea", Toast.LENGTH_LONG).show()
+    }
 }
 
-class PingService : Service() {
+class PingService : VpnService() {
     lateinit var wm: WindowManager
     lateinit var p: WindowManager.LayoutParams
     lateinit var burbuja: TextView
@@ -42,6 +53,7 @@ class PingService : Service() {
     lateinit var btnBloqueo: Button
     var seg = 2
     var bloqueando = false
+    var tun: ParcelFileDescriptor? = null
     val handler = Handler(Looper.getMainLooper())
 
     fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -53,7 +65,7 @@ class PingService : Service() {
         text = t; textSize = tam; setTextColor(color)
     }
 
-    override fun onBind(i: Intent?) = null
+    override fun onBind(i: Intent?) = super.onBind(i)
 
     override fun onCreate() {
         super.onCreate()
@@ -66,6 +78,32 @@ class PingService : Service() {
         p.x = dp(16); p.y = dp(120)
         crearBurbuja(); crearPanel()
         wm.addView(burbuja, p)
+    }
+
+    fun cortarInternet() {
+        try {
+            tun = Builder()
+                .setSession("Joannka Ping")
+                .addAddress("10.0.0.2", 32)
+                .addRoute("0.0.0.0", 0)
+                .addDnsServer("8.8.8.8")
+                .establish()
+            val t = tun
+            if (t != null) Thread {
+                try {
+                    val input = FileInputStream(t.fileDescriptor)
+                    val buf = ByteArray(32767)
+                    while (input.read(buf) > 0) { }
+                } catch (e: Exception) { }
+            }.start()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Error VPN: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun volverInternet() {
+        try { tun?.close() } catch (e: Exception) { }
+        tun = null
     }
 
     fun crearBurbuja() {
@@ -120,7 +158,8 @@ class PingService : Service() {
 
         val filaSeg = LinearLayout(this)
         filaSeg.gravity = Gravity.CENTER_VERTICAL
-        txtSeg = texto("Detener de:  2s", 16f, Color.WHITE)
+        txtSeg = texto("Detener de: 2s", 15f, Color.WHITE)
+        txtSeg.setSingleLine(true)
         txtSeg.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         val bMenos = Button(this); bMenos.text = "-"
         val bMas = Button(this); bMas.text = "+"
@@ -147,7 +186,7 @@ class PingService : Service() {
 
     fun cambiarSeg(nuevo: Int) {
         seg = nuevo.coerceIn(1, 10)
-        txtSeg.text = "Detener de:  ${seg}s"
+        txtSeg.text = "Detener de: ${seg}s"
         barra.progress = seg - 1
         if (!bloqueando) btnBloqueo.text = "▶  BLOQUEAR ${seg}s"
     }
@@ -155,6 +194,7 @@ class PingService : Service() {
     fun bloquear() {
         if (bloqueando) return
         bloqueando = true
+        cortarInternet()
         var quedan = seg
         burbuja.background = fondo("#B00020", 28)
         burbuja.text = "$quedan"
@@ -165,6 +205,7 @@ class PingService : Service() {
                     burbuja.text = "$quedan"
                     handler.postDelayed(this, 1000)
                 } else {
+                    volverInternet()
                     bloqueando = false
                     burbuja.text = "▶"
                     burbuja.background = fondo("#1A1A1A", 28)
@@ -204,6 +245,7 @@ class PingService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        volverInternet()
         handler.removeCallbacksAndMessages(null)
         try { wm.removeView(burbuja) } catch (e: Exception) {}
         try { wm.removeView(panel) } catch (e: Exception) {}
