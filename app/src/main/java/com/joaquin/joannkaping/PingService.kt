@@ -3,6 +3,7 @@ package com.joaquin.joannkaping
 import android.content.Intent
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
+import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.DatagramPacket
@@ -24,6 +25,11 @@ class PingService : VpnService() {
     private val udpSesiones = ConcurrentHashMap<String, DatagramSocket>()
     private val tcpSesiones = ConcurrentHashMap<String, TcpSesion>()
 
+    // Impair continuo estilo Play Ping
+    @Volatile private var retardoContinuo = 0L
+    @Volatile private var perdidaContinua = 0L
+    @Volatile private var ultimaLectura = 0L
+
     class TcpSesion(
         val srcIp: ByteArray, val dstIp: ByteArray,
         val srcPort: Int, val dstPort: Int,
@@ -37,35 +43,83 @@ class PingService : VpnService() {
         val pendientes = mutableListOf<ByteArray>()
     }
 
-    private fun buscarValor(palabras: List<String>): Long {
-        val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
+    private fun numeroEnTexto(textoOriginal: String, palabras: List<String>): Long {
+        val texto = textoOriginal.lowercase()
         var mayor = 0L
-        for ((clave, valor) in prefs.all) {
-            val k = clave.lowercase()
-            val numero: Long? = when (valor) {
-                is Int -> valor.toLong()
-                is Long -> valor
-                is Float -> valor.toLong()
-                is String -> valor.toLongOrNull()
-                else -> null
-            }
-            if (numero != null && palabras.any { k.contains(it) }) {
-                if (numero > mayor) mayor = numero
-            }
-            if (valor is String && valor.length > 20) {
-                val texto = valor.lowercase()
-                for (palabra in palabras) {
-                    var i = texto.indexOf(palabra)
-                    while (i >= 0) {
-                        val resto = texto.substring(i + palabra.length).take(30)
-                        val n = Regex("\\d+").find(resto)?.value?.toLongOrNull()
-                        if (n != null && n > mayor) mayor = n
-                        i = texto.indexOf(palabra, i + 1)
-                    }
-                }
+        for (palabra in palabras) {
+            var i = texto.indexOf(palabra)
+            while (i >= 0) {
+                val resto = texto.substring(i + palabra.length).take(40)
+                val n = Regex("\\d+").find(resto)?.value?.toLongOrNull()
+                if (n != null && n in 1..60000 && n > mayor) mayor = n
+                i = texto.indexOf(palabra, i + 1)
             }
         }
         return mayor
+    }
+
+    private fun buscarValor(palabras: List<String>): Long {
+        var mayor = 0L
+        try {
+            val carpeta = File(applicationInfo.dataDir, "shared_prefs")
+            val nombres = carpeta.listFiles()
+                ?.map { it.name.removeSuffix(".xml") } ?: listOf("joannka")
+            for (nombre in nombres) {
+                val prefs = getSharedPreferences(nombre, MODE_PRIVATE)
+                for ((clave, valor) in prefs.all) {
+                    val k = clave.lowercase()
+                    val numero: Long? = when (valor) {
+                        is Int -> valor.toLong()
+                        is Long -> valor
+                        is Float -> valor.toLong()
+                        is String -> valor.toLongOrNull()
+                        else -> null
+                    }
+                    if (numero != null && numero in 1..60000 &&
+                        palabras.any { k.contains(it) } && numero > mayor) mayor = numero
+                    if (valor is String && valor.length > 10) {
+                        val n = numeroEnTexto(valor, palabras)
+                        if (n > mayor) mayor = n
+                    }
+                }
+            }
+        } catch (e: Exception) {}
+        try {
+            filesDir.walkTopDown().maxDepth(3)
+                .filter { it.isFile && it.length() in 1..500000 }
+                .forEach { archivo ->
+                    try {
+                        val n = numeroEnTexto(archivo.readText(), palabras)
+                        if (n > mayor) mayor = n
+                    } catch (e: Exception) {}
+                }
+        } catch (e: Exception) {}
+        return mayor
+    }
+
+    private fun refrescarImpair() {
+        val ahora = System.currentTimeMillis()
+        if (ahora - ultimaLectura < 2000) return
+        ultimaLectura = ahora
+        thread {
+            retardoContinuo = buscarValor(
+                listOf("retardo", "delay", "latencia", "latency", "ret_base", "retbase"))
+            perdidaContinua = buscarValor(
+                listOf("perdida", "pérdida", "loss", "per_aleatoria", "perdida_aleatoria"))
+                .coerceIn(0L, 100L)
+        }
+    }
+
+    private fun sePierde(): Boolean {
+        refrescarImpair()
+        return perdidaContinua > 0 && Random.nextInt(100) < perdidaContinua
+    }
+
+    // Retraso total: el continuo del Impair + lo que falte del bloqueo de la burbuja
+    private fun retrasoTotal(): Long {
+        refrescarImpair()
+        val faltaPausa = pauseUntil - System.currentTimeMillis()
+        return retardoContinuo + if (faltaPausa > 0) faltaPausa else 0L
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -74,13 +128,7 @@ class PingService : VpnService() {
             "PAUSE" -> {
                 val ms = intent.getLongExtra("duration", 0L)
                 if (!running.get()) thread { establecer() }
-                if (ms <= 0L) { pauseUntil = 0L; return START_STICKY }
-                var duracion = ms
-                val retardo = buscarValor(listOf("retardo", "delay", "ret_base", "retbase"))
-                val pausaDur = buscarValor(listOf("pausa_dur", "pau_dur", "duracion_pausa"))
-                if (pausaDur > 0) duracion = pausaDur
-                if (retardo > 0) duracion = retardo
-                pauseUntil = System.currentTimeMillis() + duracion
+                pauseUntil = if (ms <= 0L) 0L else System.currentTimeMillis() + ms
                 return START_STICKY
             }
         }
@@ -90,6 +138,7 @@ class PingService : VpnService() {
 
     private fun establecer() {
         if (!running.compareAndSet(false, true)) return
+        refrescarImpair()
         val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
         val apps = prefs.getStringSet("apps", emptySet()) ?: emptySet()
         val builder = Builder()
@@ -140,9 +189,9 @@ class PingService : VpnService() {
         icmp[2] = 0; icmp[3] = 0
         val cs = checksum(icmp, 0, icmp.size)
         icmp[2] = (cs shr 8).toByte(); icmp[3] = cs.toByte()
-        val falta = pauseUntil - System.currentTimeMillis()
-        if (falta > 0) thread {
-            Thread.sleep(falta)
+        val retraso = retrasoTotal()
+        if (retraso > 0) thread {
+            Thread.sleep(retraso)
             escribir(armarIp(dstIp, srcIp, 1, icmp))
         } else escribir(armarIp(dstIp, srcIp, 1, icmp))
     }
@@ -150,11 +199,6 @@ class PingService : VpnService() {
     private fun ipStr(ip: ByteArray) = ip.joinToString(".") { (it.toInt() and 0xFF).toString() }
     private fun puerto(p: ByteArray, o: Int) =
         ((p[o].toInt() and 0xFF) shl 8) or (p[o + 1].toInt() and 0xFF)
-
-    private fun esperarBajada() {
-        val falta = pauseUntil - System.currentTimeMillis()
-        if (falta > 0) Thread.sleep(falta)
-    }
 
     private fun procesarUdp(p: ByteArray, ihl: Int, fin: Int) {
         if (fin < ihl + 8) return
@@ -175,19 +219,24 @@ class PingService : VpnService() {
                     try {
                         val resp = DatagramPacket(buf, buf.size); s.receive(resp)
                         val respuesta = buf.copyOf(resp.length)
-                        if (srcPort != 53) esperarBajada()
-                        escribir(armarUdp(dstIp, srcIp, dstPort, srcPort, respuesta))
+                        if (srcPort != 53 && sePierde()) continue
+                        val retraso = if (srcPort == 53) 0L else retrasoTotal()
+                        if (retraso > 0) thread {
+                            Thread.sleep(retraso)
+                            escribir(armarUdp(dstIp, srcIp, dstPort, srcPort, respuesta))
+                        } else escribir(armarUdp(dstIp, srcIp, dstPort, srcPort, respuesta))
                     } catch (e: Exception) { break }
                 }
             }
         }
+        if (dstPort != 53 && sePierde()) return
         val s = socket
         val enviar = {
             try { s.send(DatagramPacket(datos, datos.size, InetAddress.getByAddress(dstIp), dstPort)) }
             catch (e: Exception) {}
         }
-        val falta = pauseUntil - System.currentTimeMillis()
-        if (falta > 0 && dstPort != 53) thread { Thread.sleep(falta); enviar() } else enviar()
+        val retraso = if (dstPort == 53) 0L else retrasoTotal()
+        if (retraso > 0) thread { Thread.sleep(retraso); enviar() } else enviar()
     }
 
     private fun procesarTcp(p: ByteArray, ihl: Int, fin: Int) {
@@ -229,8 +278,15 @@ class PingService : VpnService() {
                             val n = entrada.read(buf)
                             if (n < 0) break
                             val pedazo = buf.copyOf(n)
-                            esperarBajada()
-                            enviarTcp(s, 0x18, pedazo)
+                            val retraso = retrasoTotal()
+                            if (retraso > 0) {
+                                val seqActual = s.serverNext
+                                thread {
+                                    Thread.sleep(retraso)
+                                    escribir(armarTcp(s.dstIp, s.srcIp, s.dstPort, s.srcPort,
+                                        seqActual, s.clientSeq, 0x18, pedazo))
+                                }
+                            } else enviarTcp(s, 0x18, pedazo)
                             s.serverNext += n
                         }
                         enviarTcp(s, 0x11, ByteArray(0))
@@ -270,8 +326,8 @@ class PingService : VpnService() {
                 } catch (e: Exception) {}
                 enviarTcp(sesion, 0x10, ByteArray(0))
             }
-            val falta = pauseUntil - System.currentTimeMillis()
-            if (falta > 0) thread { Thread.sleep(falta); escribirDatos() } else escribirDatos()
+            val retraso = retrasoTotal()
+            if (retraso > 0) thread { Thread.sleep(retraso); escribirDatos() } else escribirDatos()
         }
         if (finF) {
             sesion.clientSeq = sesion.esperado + 1
@@ -350,6 +406,7 @@ class PingService : VpnService() {
 
     private fun stopVpn() {
         running.set(false); pauseUntil = 0L
+        retardoContinuo = 0L; perdidaContinua = 0L
         for (s in udpSesiones.values) try { s.close() } catch (e: Exception) {}
         for (s in tcpSesiones.values) try { s.socket.close() } catch (e: Exception) {}
         udpSesiones.clear(); tcpSesiones.clear()
