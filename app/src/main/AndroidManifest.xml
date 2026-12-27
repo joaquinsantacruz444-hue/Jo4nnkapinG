@@ -29,7 +29,7 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
-
+<service android:name=".BubbleService" android:exported="false" />
     </application>
 
 </manifest>
