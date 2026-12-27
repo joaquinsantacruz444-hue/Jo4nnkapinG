@@ -8,14 +8,14 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.EditText
+import android.widget.CheckBox
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import kotlin.math.abs
 
@@ -25,42 +25,60 @@ class BubbleService : Service() {
     private lateinit var params: WindowManager.LayoutParams
     private var panel: LinearLayout? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var durationMs = 2000L
+    private var ejecutarHastaDetener = false
+    private var bloqueado = false
+    private var pausadoFijo = false
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun fondo(color: String, radio: Float) = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = radio
+        setColor(Color.parseColor(color))
+        setStroke(2, Color.parseColor("#444444"))
+    }
+    private fun texto(t: String, size: Float, color: String = "#FFFFFF") =
+        TextView(this).apply { text = t; textSize = size; setTextColor(Color.parseColor(color)) }
+    private fun fila() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+    }
 
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         bubble = TextView(this).apply {
-            text = "●"
-            textSize = 28f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+            text = "🚀"; textSize = 24f; gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#7C3AED"))
+                setColor(Color.parseColor("#111111"))
+                setStroke(3, Color.parseColor("#2196F3"))
             }
         }
         params = WindowManager.LayoutParams(
-            140, 140,
+            160, 160,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 50; y = 300
-        }
-        var dx = 0; var dy = 0; var tx = 0f; var ty = 0f
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 50; y = 300 }
+
+        var dx = 0; var dy = 0; var tx = 0f; var ty = 0f; var downAt = 0L
         bubble.setOnTouchListener { _, e ->
             when (e.action) {
-                MotionEvent.ACTION_DOWN -> { dx = params.x; dy = params.y; tx = e.rawX; ty = e.rawY }
-                MotionEvent.ACTION_MOVE -> {
+                MotionEvent.ACTION_DOWN -> {
+                    dx = params.x; dy = params.y; tx = e.rawX; ty = e.rawY
+                    downAt = System.currentTimeMillis()
+                }
+                MotionEvent.ACTION_MOVE -> if (!bloqueado) {
                     params.x = dx + (e.rawX - tx).toInt()
                     params.y = dy + (e.rawY - ty).toInt()
                     wm.updateViewLayout(bubble, params)
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (abs(e.rawX - tx) < 15 && abs(e.rawY - ty) < 15) togglePanel()
+                    if (abs(e.rawX - tx) < 15 && abs(e.rawY - ty) < 15) {
+                        if (System.currentTimeMillis() - downAt > 500) togglePanel()
+                        else ejecutar()
+                    }
                 }
             }
             true
@@ -68,49 +86,158 @@ class BubbleService : Service() {
         wm.addView(bubble, params)
     }
 
+    private fun enviarPausa(ms: Long) {
+        startService(Intent(this, PingService::class.java)
+            .setAction("PAUSE").putExtra("duration", ms))
+    }
+
+    private fun ejecutar() {
+        if (ejecutarHastaDetener) {
+            pausadoFijo = !pausadoFijo
+            enviarPausa(if (pausadoFijo) 86400000L else 0L)
+            bubble.text = if (pausadoFijo) "■" else "🚀"
+            return
+        }
+        enviarPausa(durationMs)
+        val fin = System.currentTimeMillis() + durationMs
+        handler.removeCallbacksAndMessages(null)
+        handler.post(object : Runnable {
+            override fun run() {
+                val falta = fin - System.currentTimeMillis()
+                if (falta > 0) {
+                    bubble.text = String.format("%.1f", falta / 1000.0).replace(".", ",")
+                    handler.postDelayed(this, 100)
+                } else bubble.text = "🚀"
+            }
+        })
+    }
+
     private fun togglePanel() {
         if (panel != null) { closePanel(); return }
-        val sec = EditText(this).apply {
-            hint = "Segundos"
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
+
+        val vistaPrincipal = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val vistaAjustes = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE
         }
-        val ms = EditText(this).apply {
-            hint = "Milisegundos"
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
+
+        val checkEjecutar = CheckBox(this).apply {
+            text = "Ejecutar hasta detener"; setTextColor(Color.WHITE); textSize = 17f
+            isChecked = ejecutarHastaDetener
+            setOnCheckedChangeListener { _, v -> ejecutarHastaDetener = v }
         }
-        val btnPause = Button(this).apply { text = "Pausar" }
-        val btnClose = Button(this).apply { text = "Cerrar" }
-        btnPause.setOnClickListener {
-            val total = (sec.text.toString().toLongOrNull() ?: 0L) * 1000L +
-                (ms.text.toString().toLongOrNull() ?: 0L)
-            if (total > 0) {
-                startService(Intent(this, PingService::class.java).setAction("STOP"))
-                handler.postDelayed({
-                    startService(Intent(this, PingService::class.java))
-                }, total)
+        val labelDetener = texto("", 18f)
+        fun refrescar() {
+            labelDetener.text = "Detener: " +
+                String.format("%.1f", durationMs / 1000.0).replace(".", ",") + "s"
+        }
+        refrescar()
+        val slider = SeekBar(this).apply {
+            max = 100; progress = (durationMs / 100).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) {
+                    if (u) { durationMs = p * 100L; refrescar() }
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        fun cambiar(delta: Long) {
+            durationMs = (durationMs + delta).coerceIn(0L, 10000L)
+            slider.progress = (durationMs / 100).toInt(); refrescar()
+        }
+        val filaDetener = fila().apply {
+            addView(labelDetener, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(Button(this@BubbleService).apply {
+                text = "-"; setOnClickListener { cambiar(-100) }
+            })
+            addView(Button(this@BubbleService).apply {
+                text = "+"; setOnClickListener { cambiar(100) }
+            })
+        }
+        val btnTodo = Button(this).apply { text = "Todo" }
+        val btnCreados = Button(this).apply { text = "Creados por ti" }
+        fun pintarLista(todo: Boolean) {
+            btnTodo.setBackgroundColor(Color.parseColor(if (todo) "#2196F3" else "#333333"))
+            btnCreados.setBackgroundColor(Color.parseColor(if (todo) "#333333" else "#2196F3"))
+            btnTodo.setTextColor(Color.WHITE); btnCreados.setTextColor(Color.WHITE)
+        }
+        pintarLista(true)
+        btnTodo.setOnClickListener { pintarLista(true) }
+        btnCreados.setOnClickListener { pintarLista(false) }
+
+        vistaPrincipal.addView(checkEjecutar)
+        vistaPrincipal.addView(filaDetener)
+        vistaPrincipal.addView(slider)
+        vistaPrincipal.addView(texto("Lista de Impair", 18f))
+        vistaPrincipal.addView(fila().apply { addView(btnTodo); addView(btnCreados) })
+        vistaPrincipal.addView(texto("Bloqueo total  ✓\nDescarta todo...", 17f, "#2196F3").apply {
+            background = fondo("#222222", 30f); setPadding(30, 25, 30, 25)
+        })
+
+        val labelDp = texto("56 dp", 16f, "#AAAAAA")
+        val sliderTam = SeekBar(this).apply {
+            max = 40; progress = 16
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) {
+                    val dp = 40 + p
+                    labelDp.text = "$dp dp"
+                    val px = (dp * resources.displayMetrics.density).toInt()
+                    params.width = px; params.height = px
+                    wm.updateViewLayout(bubble, params)
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        vistaAjustes.addView(fila().apply {
+            addView(texto("Botón flotante", 18f), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(texto(">", 18f))
+        })
+        vistaAjustes.addView(fila().apply {
+            addView(texto("Tamaño mini", 18f), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(labelDp)
+        })
+        vistaAjustes.addView(sliderTam)
+        vistaAjustes.addView(CheckBox(this).apply {
+            text = "Bloquear posición"; setTextColor(Color.WHITE); textSize = 17f
+            isChecked = bloqueado
+            setOnCheckedChangeListener { _, v -> bloqueado = v }
+        })
+
+        val btnMenu = texto("≡", 26f).apply {
+            setPadding(40, 0, 10, 0)
+            setOnClickListener {
+                val ajustes = vistaAjustes.visibility == View.GONE
+                vistaAjustes.visibility = if (ajustes) View.VISIBLE else View.GONE
+                vistaPrincipal.visibility = if (ajustes) View.GONE else View.VISIBLE
+                setTextColor(Color.parseColor(if (ajustes) "#2196F3" else "#FFFFFF"))
             }
-            closePanel()
         }
-        btnClose.setOnClickListener { closePanel() }
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#1F1F1F"))
-            setPadding(40, 40, 40, 40)
-            addView(TextView(this@BubbleService).apply {
-                text = "Pausa"; setTextColor(Color.WHITE); textSize = 18f
+            background = fondo("#1C1C1E", 45f)
+            setPadding(45, 35, 45, 40)
+            addView(fila().apply {
+                addView(texto("Joannka Ping", 22f), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(texto("—", 22f).apply { setOnClickListener { closePanel() } })
             })
-            addView(sec); addView(ms); addView(btnPause); addView(btnClose)
+            addView(fila().apply {
+                gravity = Gravity.CENTER
+                addView(texto("◆", 20f, "#2196F3").apply { setPadding(40, 10, 40, 10) })
+                addView(texto("((•))", 20f).apply { setPadding(40, 10, 40, 10) })
+                addView(btnMenu)
+            })
+            addView(vistaPrincipal)
+            addView(vistaAjustes)
         }
         val p = WindowManager.LayoutParams(
-            700, WindowManager.LayoutParams.WRAP_CONTENT,
+            880, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            0,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = params.x + 150; y = params.y
+            x = 60; y = params.y + 180
         }
         wm.addView(panel, p)
     }
