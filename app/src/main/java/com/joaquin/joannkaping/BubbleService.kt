@@ -154,25 +154,58 @@ class BubbleService : Service() {
                 text = "+"; setOnClickListener { cambiar(100) }
             })
         }
+
+        val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
+        val listaImpair = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var mostrarTodo = true
+        fun refrescarLista() {
+            listaImpair.removeAllViews()
+            val activa = prefs.getString("escena_activa", "") ?: ""
+            val nombre = prefs.getString("escena_nombre", "") ?: ""
+            if (mostrarTodo) {
+                listaImpair.addView(texto(
+                    "Bloqueo total" + if (activa.isEmpty()) "  ✓" else "" +
+                    "\nDescarta todo...\n☁ Joannka Ping", 17f,
+                    if (activa.isEmpty()) "#2196F3" else "#FFFFFF").apply {
+                    background = fondo("#222222", 30f); setPadding(30, 25, 30, 25)
+                    setOnClickListener {
+                        prefs.edit().putString("escena_activa", "").apply(); refrescarLista()
+                    }
+                })
+            }
+            if (nombre.isNotEmpty()) {
+                val desc = prefs.getString("escena_desc", "") ?: ""
+                listaImpair.addView(texto(
+                    nombre + if (activa == nombre) "  ✓" else "" +
+                    "\n" + desc + "\n☁ Creados por ti", 17f,
+                    if (activa == nombre) "#2196F3" else "#FFFFFF").apply {
+                    background = fondo("#222222", 30f); setPadding(30, 25, 30, 25)
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = 20 }
+                    setOnClickListener {
+                        prefs.edit().putString("escena_activa", nombre).apply(); refrescarLista()
+                    }
+                })
+            }
+        }
         val btnTodo = Button(this).apply { text = "Todo" }
         val btnCreados = Button(this).apply { text = "Creados por ti" }
         fun pintarLista(todo: Boolean) {
+            mostrarTodo = todo
             btnTodo.setBackgroundColor(Color.parseColor(if (todo) "#2196F3" else "#333333"))
             btnCreados.setBackgroundColor(Color.parseColor(if (todo) "#333333" else "#2196F3"))
             btnTodo.setTextColor(Color.WHITE); btnCreados.setTextColor(Color.WHITE)
+            refrescarLista()
         }
-        pintarLista(true)
         btnTodo.setOnClickListener { pintarLista(true) }
         btnCreados.setOnClickListener { pintarLista(false) }
+        pintarLista(true)
 
         vistaPrincipal.addView(checkEjecutar)
         vistaPrincipal.addView(filaDetener)
         vistaPrincipal.addView(slider)
         vistaPrincipal.addView(texto("Lista de Impair", 18f))
         vistaPrincipal.addView(fila().apply { addView(btnTodo); addView(btnCreados) })
-        vistaPrincipal.addView(texto("Bloqueo total  ✓\nDescarta todo...", 17f, "#2196F3").apply {
-            background = fondo("#222222", 30f); setPadding(30, 25, 30, 25)
-        })
+        vistaPrincipal.addView(listaImpair)
 
         val labelDp = texto("56 dp", 16f, "#AAAAAA")
         val sliderTam = SeekBar(this).apply {
