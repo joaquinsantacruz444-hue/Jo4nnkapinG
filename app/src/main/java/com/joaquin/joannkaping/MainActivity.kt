@@ -192,7 +192,6 @@ class MainActivity : Activity() {
         if (req == 1 && res == RESULT_OK) flotar()
         else Toast.makeText(this, "Sin permiso VPN no bloquea", Toast.LENGTH_LONG).show()
     }
-}
 class PingService : VpnService() {
     lateinit var wm: WindowManager
     lateinit var p: WindowManager.LayoutParams
@@ -230,10 +229,13 @@ class PingService : VpnService() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         p.gravity = Gravity.TOP or Gravity.START; p.x = dp(16); p.y = dp(120)
         crearBurbuja(); crearPanel(); wm.addView(burbuja, p)
-        establecer(false)
+        Thread { establecer(false) }.start()
     }
 
     fun establecer(bloquear: Boolean) {
+        val apps = getSharedPreferences("joannka", MODE_PRIVATE)
+            .getStringSet("apps", emptySet()) ?: emptySet()
+        if (apps.isEmpty()) return
         try { tun?.close() } catch (e: Exception) { }
         tun = null
         try {
@@ -241,32 +243,31 @@ class PingService : VpnService() {
                 .addAddress("10.0.0.2", 32).addDnsServer("8.8.8.8")
             if (bloquear) b.addRoute("0.0.0.0", 0)
             else b.addRoute("10.0.0.0", 24)
-            val apps = getSharedPreferences("joannka", MODE_PRIVATE)
-                .getStringSet("apps", emptySet()) ?: emptySet()
             for (app in apps) try { b.addAllowedApplication(app) } catch (e: Exception) { }
             tun = b.establish()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Error VPN: ${e.message}", Toast.LENGTH_LONG).show()
-        }
+        } catch (e: Exception) { }
     }
-    fun cortar() = establecer(true)
+    fun cortar() { Thread { establecer(true) }.start() }
     fun volver() {
         if (destruyendo) {
             try { tun?.close() } catch (e: Exception) { }
             tun = null
-        } else establecer(false)
+        } else Thread { establecer(false) }.start()
     }
 
     fun crearBurbuja() {
         burbuja = tx("🚀", 22f); burbuja.gravity = Gravity.CENTER
         burbuja.background = fondo("#1A1A1A", 50)
         var dx = 0f; var dy = 0f; var ix = 0; var iy = 0
-        var movio = false; var abrio = false
+        var movio = false; var abrio = false; var ignorarUp = false
         val largo = Runnable { abrio = true; abrirPanel() }
         burbuja.setOnTouchListener { v, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (bloqueando) { parar(); return@setOnTouchListener true }
+                    if (bloqueando) {
+                        parar(); ignorarUp = true
+                        return@setOnTouchListener true
+                    }
                     dx = e.rawX; dy = e.rawY; ix = p.x; iy = p.y
                     movio = false; abrio = false; handler.postDelayed(largo, 500)
                 }
@@ -279,7 +280,8 @@ class PingService : VpnService() {
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(largo)
-                    if (!movio && !abrio) bloquear()
+                    if (ignorarUp) ignorarUp = false
+                    else if (!movio && !abrio) bloquear()
                 }
             }
             true
@@ -398,12 +400,15 @@ class PingService : VpnService() {
         if (bloqueando) { parar(); return }
         bloqueando = true; cortar(); burbuja.background = fondo("#1E90FF", 50)
         if (ejecutarHasta) { burbuja.text = "■"; return }
-        var quedan = decimas; burbuja.textSize = tam * 0.32f; burbuja.text = fmt(quedan)
+        var quedan = decimas + 5
+        burbuja.textSize = tam * 0.32f; burbuja.text = fmt(decimas)
         val cuenta = object : Runnable {
             override fun run() {
                 quedan--
-                if (quedan > 0) { burbuja.text = fmt(quedan); handler.postDelayed(this, 100) }
-                else parar()
+                if (quedan > 0) {
+                    burbuja.text = fmt(maxOf(quedan - 5, 0))
+                    handler.postDelayed(this, 100)
+                } else parar()
             }
         }
         handler.postDelayed(cuenta, 100)
