@@ -50,27 +50,36 @@ class PingService : VpnService() {
     lateinit var panel: LinearLayout
     lateinit var txtSeg: TextView
     lateinit var barra: SeekBar
-    lateinit var btnBloqueo: Button
-    var seg = 2
+    lateinit var txtTam: TextView
+    lateinit var barraTam: SeekBar
+    var decimas = 20
+    var tam = 56
     var bloqueando = false
+    var ejecutarHasta = false
+    var bloquearPos = false
     var tun: ParcelFileDescriptor? = null
     val handler = Handler(Looper.getMainLooper())
 
     fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     fun fondo(color: String, radio: Int) = GradientDrawable().apply {
         setColor(Color.parseColor(color)); cornerRadius = dp(radio).toFloat()
-        setStroke(dp(1), Color.parseColor("#444444"))
+        setStroke(dp(1), Color.parseColor("#333333"))
     }
-    fun texto(t: String, tam: Float, color: Int) = TextView(this).apply {
-        text = t; textSize = tam; setTextColor(color)
+    fun texto(t: String, tamano: Float, color: Int = Color.WHITE) = TextView(this).apply {
+        text = t; textSize = tamano; setTextColor(color)
     }
+    fun check(t: String) = CheckBox(this).apply {
+        text = t; textSize = 15f; setTextColor(Color.WHITE)
+        setPadding(0, dp(8), 0, dp(8))
+    }
+    fun fmt(d: Int) = "${d / 10},${d % 10}"
 
     override fun onBind(i: Intent?) = super.onBind(i)
 
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        p = WindowManager.LayoutParams(dp(56), dp(56),
+        p = WindowManager.LayoutParams(dp(tam), dp(tam),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT)
@@ -107,9 +116,9 @@ class PingService : VpnService() {
     }
 
     fun crearBurbuja() {
-        burbuja = texto("▶", 22f, Color.WHITE)
+        burbuja = texto("▶", 22f)
         burbuja.gravity = Gravity.CENTER
-        burbuja.background = fondo("#1A1A1A", 28)
+        burbuja.background = fondo("#1A1A1A", 50)
         var dx = 0f; var dy = 0f; var ix = 0; var iy = 0
         var movio = false; var abrio = false
         val abrirLargo = Runnable { abrio = true; abrirPanel() }
@@ -121,12 +130,14 @@ class PingService : VpnService() {
                     handler.postDelayed(abrirLargo, 500)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val mx = (e.rawX - dx).toInt(); val my = (e.rawY - dy).toInt()
-                    if (Math.abs(mx) > 10 || Math.abs(my) > 10) {
-                        movio = true; handler.removeCallbacks(abrirLargo)
+                    if (!bloquearPos) {
+                        val mx = (e.rawX - dx).toInt(); val my = (e.rawY - dy).toInt()
+                        if (Math.abs(mx) > 10 || Math.abs(my) > 10) {
+                            movio = true; handler.removeCallbacks(abrirLargo)
+                        }
+                        p.x = ix + mx; p.y = iy + my
+                        wm.updateViewLayout(burbuja, p)
                     }
-                    p.x = ix + mx; p.y = iy + my
-                    wm.updateViewLayout(burbuja, p)
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(abrirLargo)
@@ -140,91 +151,174 @@ class PingService : VpnService() {
     fun crearPanel() {
         panel = LinearLayout(this)
         panel.orientation = LinearLayout.VERTICAL
-        panel.setPadding(dp(16), dp(12), dp(16), dp(16))
-        panel.background = fondo("#141414", 18)
+        panel.setPadding(dp(18), dp(14), dp(18), dp(18))
+        panel.background = fondo("#101010", 20)
 
         val filaTitulo = LinearLayout(this)
-        val titulo = texto("Joannka Ping", 20f, Color.WHITE)
+        val titulo = texto("Joannka Ping", 20f)
         titulo.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        val menos = texto("  —  ", 20f, Color.WHITE)
+        val menos = texto("  —  ", 20f)
         menos.setOnClickListener { cerrarPanel() }
         filaTitulo.addView(titulo); filaTitulo.addView(menos)
         panel.addView(filaTitulo)
         arrastrar(filaTitulo)
 
-        val sub = texto("Bloqueo total", 14f, Color.parseColor("#1E90FF"))
-        sub.setPadding(0, dp(10), 0, dp(6))
-        panel.addView(sub)
+        val paginas = Array(3) { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
+
+        val filaTabs = LinearLayout(this)
+        filaTabs.setPadding(0, dp(10), 0, dp(6))
+        val tabs = listOf("◆", "((•))", "☰").map { icono ->
+            texto(icono, 18f, Color.GRAY).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                filaTabs.addView(this)
+            }
+        }
+        fun mostrar(n: Int) {
+            for (i in 0..2) {
+                paginas[i].visibility = if (i == n) View.VISIBLE else View.GONE
+                tabs[i].setTextColor(if (i == n) Color.parseColor("#1E90FF") else Color.GRAY)
+            }
+        }
+        for (i in 0..2) tabs[i].setOnClickListener { mostrar(i) }
+        panel.addView(filaTabs)
+
+        val chkHasta = check("Ejecutar hasta detener")
+        chkHasta.setOnCheckedChangeListener { _, v -> ejecutarHasta = v }
+        paginas[0].addView(chkHasta)
 
         val filaSeg = LinearLayout(this)
         filaSeg.gravity = Gravity.CENTER_VERTICAL
-        txtSeg = texto("Detener de: 2s", 15f, Color.WHITE)
+        txtSeg = texto("Detener de...  2,0s", 15f)
         txtSeg.setSingleLine(true)
         txtSeg.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         val bMenos = Button(this); bMenos.text = "-"
         val bMas = Button(this); bMas.text = "+"
-        bMenos.setOnClickListener { cambiarSeg(seg - 1) }
-        bMas.setOnClickListener { cambiarSeg(seg + 1) }
+        bMenos.setOnClickListener { cambiarSeg(decimas - 1) }
+        bMas.setOnClickListener { cambiarSeg(decimas + 1) }
         filaSeg.addView(txtSeg); filaSeg.addView(bMenos); filaSeg.addView(bMas)
-        panel.addView(filaSeg)
+        paginas[0].addView(filaSeg)
 
-        barra = SeekBar(this); barra.max = 9; barra.progress = 1
+        barra = SeekBar(this); barra.max = 99; barra.progress = 19
         barra.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar?, prog: Int, user: Boolean) { if (user) cambiarSeg(prog + 1) }
             override fun onStartTrackingTouch(s: SeekBar?) {}
             override fun onStopTrackingTouch(s: SeekBar?) {}
         })
-        panel.addView(barra)
+        paginas[0].addView(barra)
 
-        btnBloqueo = Button(this)
-        btnBloqueo.text = "▶  BLOQUEAR 2s"
-        btnBloqueo.setTextColor(Color.WHITE)
-        btnBloqueo.background = fondo("#1E90FF", 24)
-        btnBloqueo.setOnClickListener { cerrarPanel(); bloquear() }
-        panel.addView(btnBloqueo)
+        val lista = texto("Lista de Impair", 16f)
+        lista.setPadding(0, dp(12), 0, dp(8))
+        paginas[0].addView(lista)
+
+        val filaChips = LinearLayout(this)
+        val chipTodo = texto("  Todo  ", 14f)
+        chipTodo.background = fondo("#1E90FF", 20)
+        chipTodo.setPadding(dp(10), dp(5), dp(10), dp(5))
+        val chipMios = texto("  Creados por ti  ", 14f, Color.GRAY)
+        chipMios.background = fondo("#2A2A2A", 20)
+        chipMios.setPadding(dp(10), dp(5), dp(10), dp(5))
+        filaChips.addView(chipTodo); filaChips.addView(chipMios)
+        paginas[0].addView(filaChips)
+
+        val impair = texto("Bloqueo total  ✓\nDescarta todo...", 15f, Color.parseColor("#1E90FF"))
+        impair.setPadding(dp(12), dp(10), dp(12), dp(10))
+        impair.background = fondo("#1C1C1C", 14)
+        val lpImpair = LinearLayout.LayoutParams(-1, -2)
+        lpImpair.topMargin = dp(12)
+        impair.layoutParams = lpImpair
+        paginas[0].addView(impair)
+
+        paginas[1].addView(check("Sensor de agitación"))
+        val aj1 = texto("Ajustes del sensor        >", 15f, Color.GRAY)
+        aj1.setPadding(0, dp(6), 0, dp(6)); paginas[1].addView(aj1)
+        paginas[1].addView(check("Sensor de botón de volumen"))
+        val aj2 = texto("Ajustes del sensor        >", 15f, Color.GRAY)
+        aj2.setPadding(0, dp(6), 0, dp(6)); paginas[1].addView(aj2)
+
+        val botonFlotante = texto("Botón flotante            >", 16f)
+        botonFlotante.setPadding(0, dp(8), 0, dp(8))
+        paginas[2].addView(botonFlotante)
+
+        val filaTam = LinearLayout(this)
+        val lblTam = texto("Tamaño mini", 16f)
+        lblTam.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        txtTam = texto("56 dp", 16f, Color.GRAY)
+        filaTam.addView(lblTam); filaTam.addView(txtTam)
+        paginas[2].addView(filaTam)
+
+        barraTam = SeekBar(this); barraTam.max = 60; barraTam.progress = 16
+        barraTam.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, prog: Int, user: Boolean) { if (user) cambiarTam(prog + 40) }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
+        paginas[2].addView(barraTam)
+
+        val chkPos = check("Bloquear posición")
+        chkPos.setOnCheckedChangeListener { _, v -> bloquearPos = v }
+        paginas[2].addView(chkPos)
+
+        for (pag in paginas) panel.addView(pag)
+        mostrar(0)
     }
 
     fun cambiarSeg(nuevo: Int) {
-        seg = nuevo.coerceIn(1, 10)
-        txtSeg.text = "Detener de: ${seg}s"
-        barra.progress = seg - 1
-        if (!bloqueando) btnBloqueo.text = "▶  BLOQUEAR ${seg}s"
+        decimas = nuevo.coerceIn(1, 100)
+        txtSeg.text = "Detener de...  ${fmt(decimas)}s"
+        barra.progress = decimas - 1
+    }
+
+    fun cambiarTam(nuevo: Int) {
+        tam = nuevo.coerceIn(40, 100)
+        txtTam.text = "$tam dp"
+        barraTam.progress = tam - 40
+        burbuja.textSize = tam * 0.4f
+    }
+
+    fun pararBloqueo() {
+        volverInternet()
+        bloqueando = false
+        handler.removeCallbacksAndMessages(null)
+        burbuja.text = "▶"
+        burbuja.textSize = tam * 0.4f
+        burbuja.background = fondo("#1A1A1A", 50)
     }
 
     fun bloquear() {
-        if (bloqueando) return
+        if (bloqueando) { pararBloqueo(); return }
         bloqueando = true
         cortarInternet()
-        var quedan = seg
-        burbuja.background = fondo("#B00020", 28)
-        burbuja.text = "$quedan"
+        burbuja.background = fondo("#1E90FF", 50)
+        if (ejecutarHasta) {
+            burbuja.text = "■"
+            return
+        }
+        var quedan = decimas
+        burbuja.textSize = tam * 0.32f
+        burbuja.text = fmt(quedan)
         val cuenta = object : Runnable {
             override fun run() {
                 quedan--
                 if (quedan > 0) {
-                    burbuja.text = "$quedan"
-                    handler.postDelayed(this, 1000)
-                } else {
-                    volverInternet()
-                    bloqueando = false
-                    burbuja.text = "▶"
-                    burbuja.background = fondo("#1A1A1A", 28)
-                }
+                    burbuja.text = fmt(quedan)
+                    handler.postDelayed(this, 100)
+                } else pararBloqueo()
             }
         }
-        handler.postDelayed(cuenta, 1000)
+        handler.postDelayed(cuenta, 100)
     }
 
     fun abrirPanel() {
         if (bloqueando) return
         wm.removeView(burbuja)
-        p.width = dp(300); p.height = -2
+        p.width = dp(320); p.height = -2
         wm.addView(panel, p)
     }
 
     fun cerrarPanel() {
         wm.removeView(panel)
-        p.width = dp(56); p.height = dp(56)
+        p.width = dp(tam); p.height = dp(tam)
         wm.addView(burbuja, p)
     }
 
@@ -245,8 +339,7 @@ class PingService : VpnService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        volverInternet()
-        handler.removeCallbacksAndMessages(null)
+        pararBloqueo()
         try { wm.removeView(burbuja) } catch (e: Exception) {}
         try { wm.removeView(panel) } catch (e: Exception) {}
     }
