@@ -2,72 +2,187 @@ package com.joaquin.joannkaping
 import android.app.*
 import android.content.*
 import android.graphics.*
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
 import android.view.*
 import android.widget.*
-import kotlin.concurrent.thread
+
 class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        val ip = EditText(this); ip.setText("8.8.8.8"); ip.hint="IP o dominio"
-        val start = Button(this); start.text="▶ VENTANA FLOTANTE"
-        val stop = Button(this); stop.text="⏹ DETENER"
-        val info = TextView(this); info.text="Como Play Ping: flota encima de tus juegos"
-        val l = LinearLayout(this); l.orientation=LinearLayout.VERTICAL; l.setPadding(40,40,40,40)
-        l.addView(ip); l.addView(start); l.addView(stop); l.addView(info); setContentView(l)
-        start.setOnClickListener {
+        val titulo = TextView(this); titulo.text = "Joannka Ping"; titulo.textSize = 28f
+        val btn = Button(this); btn.text = "▶ VENTANA FLOTANTE"
+        val stop = Button(this); stop.text = "DETENER"
+        val l = LinearLayout(this); l.orientation = LinearLayout.VERTICAL
+        l.setPadding(60, 80, 60, 60)
+        l.addView(titulo); l.addView(btn); l.addView(stop)
+        setContentView(l)
+        btn.setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:"+packageName)))
-                info.text="Activa el permiso y vuelve a tocar el boton"
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                Toast.makeText(this, "Activa el permiso y regresa", Toast.LENGTH_LONG).show()
             } else {
-                val i=Intent(this,PingService::class.java); i.putExtra("host",ip.text.toString().trim()); startService(i)
-                info.text="Flotando! Puedes abrir tu juego"
+                startService(Intent(this, PingService::class.java))
+                Toast.makeText(this, "Flotando", Toast.LENGTH_SHORT).show()
             }
         }
-        stop.setOnClickListener { stopService(Intent(this,PingService::class.java)) }
+        stop.setOnClickListener { stopService(Intent(this, PingService::class.java)) }
     }
 }
+
 class PingService : Service() {
-    var run=true; var paused=false; var view:LinearLayout?=null
-    override fun onBind(i:Intent?)=null
-    override fun onStartCommand(intent:Intent?,f:Int,s:Int):Int{
-        val host=intent?.getStringExtra("host")?:"8.8.8.8"
-        if(view!=null) return START_STICKY
-        val wm=getSystemService(WINDOW_SERVICE) as WindowManager
-        val txt=TextView(this); txt.setTextColor(Color.WHITE); txt.textSize=16f; txt.text="Ping..."
-        val pause=Button(this); pause.text="⏸ Pausar"
-        val close=Button(this); close.text="✕"
-        val row=LinearLayout(this); row.addView(pause); row.addView(close)
-        val box=LinearLayout(this); box.orientation=LinearLayout.VERTICAL
-        box.setBackgroundColor(Color.argb(180,0,0,0)); box.setPadding(20,10,20,10)
-        box.addView(txt); box.addView(row); view=box
-        val p=WindowManager.LayoutParams(-2,-2,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT)
-        p.gravity=Gravity.TOP or Gravity.START; p.x=20; p.y=120
-        var dx=0; var dy=0
-        box.setOnTouchListener{v,e-> when(e.action){MotionEvent.ACTION_DOWN->{dx=e.rawX.toInt()-p.x;dy=e.rawY.toInt()-p.y;true} MotionEvent.ACTION_MOVE->{p.x=e.rawX.toInt()-dx;p.y=e.rawY.toInt()-dy;wm.updateViewLayout(box,p);true} else->false}}
-        wm.addView(box,p)
-        pause.setOnClickListener{paused=!paused;pause.text=if(paused)"▶ Seguir" else "⏸ Pausar"}
-        close.setOnClickListener{stopSelf()}
-        thread{
-            var total=0; var ok=0; var sum=0.0; var min=9999.0; var max=0.0
-            while(run){
-                if(paused){Thread.sleep(500);continue}
-                total++
-                var ms=-1.0
-                try{val pr=Runtime.getRuntime().exec("/system/bin/ping -c 1 -W 2 "+host)
-                    val out=pr.inputStream.bufferedReader().readText(); pr.waitFor()
-                    val m=Regex("time=([0-9.]+)").find(out); if(m!=null) ms=m.groupValues[1].toDouble()}catch(e:Exception){}
-                if(ms>=0){ok++;sum+=ms;if(ms<min)min=ms;if(ms>max)max=ms}
-                val loss=if(total>0)(total-ok)*100/total else 0
-                val avg=if(ok>0)sum/ok else 0.0
-                val t=if(ms>=0)ms.toInt().toString()+" ms" else "SIN RESPUESTA"
-                Handler(Looper.getMainLooper()).post{txt.text=host+"\n"+t+"\nMin "+min.toInt()+"  Prom "+avg.toInt()+"  Max "+max.toInt()+"\nPerdida "+loss+"%"}
-                Thread.sleep(1000)
-            }
-        }
-        return START_STICKY
+    lateinit var wm: WindowManager
+    lateinit var p: WindowManager.LayoutParams
+    lateinit var burbuja: TextView
+    lateinit var panel: LinearLayout
+    lateinit var txtSeg: TextView
+    lateinit var barra: SeekBar
+    lateinit var btnBloqueo: Button
+    var seg = 2
+    var bloqueando = false
+
+    fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    fun fondo(color: String, radio: Int) = GradientDrawable().apply {
+        setColor(Color.parseColor(color)); cornerRadius = dp(radio).toFloat()
+        setStroke(dp(1), Color.parseColor("#444444"))
     }
-    override fun onDestroy(){run=false;view?.let{(getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it)};super.onDestroy()}
+    fun texto(t: String, tam: Float, color: Int) = TextView(this).apply {
+        text = t; textSize = tam; setTextColor(color)
+    }
+
+    override fun onBind(i: Intent?) = null
+
+    override fun onCreate() {
+        super.onCreate()
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        p = WindowManager.LayoutParams(dp(56), dp(56),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT)
+        p.gravity = Gravity.TOP or Gravity.START
+        p.x = dp(16); p.y = dp(120)
+        crearBurbuja(); crearPanel()
+        wm.addView(burbuja, p)
+    }
+
+    fun crearBurbuja() {
+        burbuja = texto("▶", 22f, Color.WHITE)
+        burbuja.gravity = Gravity.CENTER
+        burbuja.background = fondo("#1A1A1A", 28)
+        var dx = 0f; var dy = 0f; var ix = 0; var iy = 0; var movio = false
+        burbuja.setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { dx = e.rawX; dy = e.rawY; ix = p.x; iy = p.y; movio = false }
+                MotionEvent.ACTION_MOVE -> {
+                    val mx = (e.rawX - dx).toInt(); val my = (e.rawY - dy).toInt()
+                    if (Math.abs(mx) > 10 || Math.abs(my) > 10) movio = true
+                    p.x = ix + mx; p.y = iy + my
+                    wm.updateViewLayout(burbuja, p)
+                }
+                MotionEvent.ACTION_UP -> if (!movio) abrirPanel()
+            }
+            true
+        }
+    }
+
+    fun crearPanel() {
+        panel = LinearLayout(this)
+        panel.orientation = LinearLayout.VERTICAL
+        panel.setPadding(dp(16), dp(12), dp(16), dp(16))
+        panel.background = fondo("#141414", 18)
+
+        val filaTitulo = LinearLayout(this)
+        val titulo = texto("Joannka Ping", 20f, Color.WHITE)
+        titulo.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        val menos = texto("  —  ", 20f, Color.WHITE)
+        menos.setOnClickListener { cerrarPanel() }
+        filaTitulo.addView(titulo); filaTitulo.addView(menos)
+        panel.addView(filaTitulo)
+        arrastrar(filaTitulo)
+
+        val sub = texto("Bloqueo total", 14f, Color.parseColor("#1E90FF"))
+        sub.setPadding(0, dp(10), 0, dp(6))
+        panel.addView(sub)
+
+        val filaSeg = LinearLayout(this)
+        filaSeg.gravity = Gravity.CENTER_VERTICAL
+        txtSeg = texto("Detener de:  2s", 16f, Color.WHITE)
+        txtSeg.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        val bMenos = Button(this); bMenos.text = "-"
+        val bMas = Button(this); bMas.text = "+"
+        bMenos.setOnClickListener { cambiarSeg(seg - 1) }
+        bMas.setOnClickListener { cambiarSeg(seg + 1) }
+        filaSeg.addView(txtSeg); filaSeg.addView(bMenos); filaSeg.addView(bMas)
+        panel.addView(filaSeg)
+
+        barra = SeekBar(this); barra.max = 9; barra.progress = 1
+        barra.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, prog: Int, user: Boolean) { if (user) cambiarSeg(prog + 1) }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
+        panel.addView(barra)
+
+        btnBloqueo = Button(this)
+        btnBloqueo.text = "▶  BLOQUEAR 2s"
+        btnBloqueo.setTextColor(Color.WHITE)
+        btnBloqueo.background = fondo("#1E90FF", 24)
+        btnBloqueo.setOnClickListener { bloquear() }
+        panel.addView(btnBloqueo)
+    }
+
+    fun cambiarSeg(nuevo: Int) {
+        seg = nuevo.coerceIn(1, 10)
+        txtSeg.text = "Detener de:  ${seg}s"
+        barra.progress = seg - 1
+        if (!bloqueando) btnBloqueo.text = "▶  BLOQUEAR ${seg}s"
+    }
+
+    fun bloquear() {
+        if (bloqueando) return
+        bloqueando = true
+        burbuja.text = "■"
+        btnBloqueo.text = "Bloqueado... ${seg}s"
+        Toast.makeText(this, "Bloqueo de ${seg}s (prueba)", Toast.LENGTH_SHORT).show()
+        Handler(Looper.getMainLooper()).postDelayed({
+            bloqueando = false
+            burbuja.text = "▶"
+            btnBloqueo.text = "▶  BLOQUEAR ${seg}s"
+        }, seg * 1000L)
+    }
+
+    fun abrirPanel() {
+        wm.removeView(burbuja)
+        p.width = dp(300); p.height = -2
+        wm.addView(panel, p)
+    }
+
+    fun cerrarPanel() {
+        wm.removeView(panel)
+        p.width = dp(56); p.height = dp(56)
+        wm.addView(burbuja, p)
+    }
+
+    fun arrastrar(v: View) {
+        var dx = 0f; var dy = 0f; var ix = 0; var iy = 0
+        v.setOnTouchListener { _, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { dx = e.rawX; dy = e.rawY; ix = p.x; iy = p.y }
+                MotionEvent.ACTION_MOVE -> {
+                    p.x = ix + (e.rawX - dx).toInt()
+                    p.y = iy + (e.rawY - dy).toInt()
+                    wm.updateViewLayout(panel, p)
+                }
+            }
+            true
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try { wm.removeView(burbuja) } catch (e: Exception) {}
+        try { wm.removeView(panel) } catch (e: Exception) {}
+    }
 }
