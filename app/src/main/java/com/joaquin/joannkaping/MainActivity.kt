@@ -46,7 +46,7 @@ class MainActivity : Activity() {
         val btn = Button(this); btn.text = "🚀  Iniciar"; btn.textSize = 18f; btn.setTextColor(Color.WHITE)
         btn.background = fondoDe("#1E90FF", 14, resources.displayMetrics.density)
         btn.layoutParams = LinearLayout.LayoutParams(-1, dp(56))
-        btn.setOnClickListener { iniciar() }; card.addView(btn); col.addView(card)
+        btn.setOnClickListener { iniciar(); startService(Intent(this, BubbleService::class.java)) }; card.addView(btn); col.addView(card)
         col.addView(tx("Panel flotante", 17f).apply { setPadding(0, dp(18), 0, 0) })
         col.addView(tx("  Botón flotante 1  ", 15f).apply {
             background = fondoDe("#1E90FF", 20, resources.displayMetrics.density); setPadding(dp(12), dp(6), dp(12), dp(6))
