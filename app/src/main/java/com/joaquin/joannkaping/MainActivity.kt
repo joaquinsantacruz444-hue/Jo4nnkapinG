@@ -8,7 +8,6 @@ import android.os.*
 import android.provider.Settings
 import android.view.*
 import android.widget.*
-import java.io.FileInputStream
 
 class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
@@ -97,20 +96,28 @@ class PingService : VpnService() {
 
     fun cortarInternet() {
         try {
-            tun = Builder()
+            val b = Builder()
                 .setSession("Joannka Ping")
                 .addAddress("10.0.0.2", 32)
                 .addRoute("0.0.0.0", 0)
                 .addDnsServer("8.8.8.8")
-                .establish()
-            val t = tun
-            if (t != null) Thread {
-                try {
-                    val input = FileInputStream(t.fileDescriptor)
-                    val buf = ByteArray(32767)
-                    while (input.read(buf) > 0) { }
-                } catch (e: Exception) { }
-            }.start()
+            val juegos = listOf(
+                "com.dts.freefireth", "com.dts.freefiremax",
+                "com.roblox.client", "com.tencent.ig",
+                "com.mobile.legends", "com.activision.callofduty.shooter",
+                "com.supercell.brawlstars", "com.supercell.clashroyale",
+                "com.mojang.minecraftpe", "com.innersloth.spacemafia",
+                "jp.konami.pesam", "com.ea.gp.fifamobile"
+            )
+            var alguno = false
+            for (j in juegos) {
+                try { b.addAllowedApplication(j); alguno = true } catch (e: Exception) { }
+            }
+            if (!alguno) {
+                Toast.makeText(this, "No tienes ninguno de la lista", Toast.LENGTH_LONG).show()
+                return
+            }
+            tun = b.establish()
         } catch (e: Exception) {
             Toast.makeText(this, "Error VPN: ${e.message}", Toast.LENGTH_LONG).show()
         }
@@ -131,6 +138,7 @@ class PingService : VpnService() {
         burbuja.setOnTouchListener { v, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    if (bloqueando) { pararBloqueo(); return@setOnTouchListener true }
                     dx = e.rawX; dy = e.rawY; ix = p.x; iy = p.y
                     movio = false; abrio = false
                     handler.postDelayed(abrirLargo, 500)
