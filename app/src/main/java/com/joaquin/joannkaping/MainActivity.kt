@@ -439,3 +439,4 @@ class PingService : VpnService() {
         try { wm.removeView(panel) } catch (e: Exception) {}
     }
 }
+}
