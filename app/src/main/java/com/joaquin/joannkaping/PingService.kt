@@ -20,17 +20,15 @@ class PingService : VpnService() {
             "STOP" -> { stopVpn(); stopSelf(); return START_NOT_STICKY }
             "PAUSE" -> {
                 val ms = intent.getLongExtra("duration", 0L)
-                if (!running) establecer(false)
                 if (ms <= 0L) {
                     handler.removeCallbacksAndMessages(null)
-                    establecer(false)
+                    thread { establecer(false) }
                 } else {
                     val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
                     val activa = prefs.getString("escena_activa", "") ?: ""
                     var bloquear = true
                     var duracion = ms
                     if (activa.isNotEmpty()) {
-                        // Tu impair creado: usa probabilidad de pausa y pérdida
                         val probPausa = prefs.getInt("esc_subida_pau_prob", 0)
                         val perdida = prefs.getInt("esc_subida_per_aleatoria", 0)
                         val prob = maxOf(probPausa, perdida)
@@ -39,20 +37,23 @@ class PingService : VpnService() {
                         if (durPausa > 0) duracion = durPausa.toLong()
                     }
                     if (bloquear) {
-                        establecer(true)
+                        thread { establecer(true) }
                         handler.removeCallbacksAndMessages(null)
                         if (duracion < 86400000L) {
-                            handler.postDelayed({ if (running) establecer(false) }, duracion)
+                            handler.postDelayed({
+                                if (running) thread { establecer(false) }
+                            }, duracion)
                         }
                     }
                 }
                 return START_STICKY
             }
         }
-        if (!running) establecer(false)
+        if (!running) thread { establecer(false) }
         return START_STICKY
     }
 
+    @Synchronized
     private fun establecer(bloquear: Boolean) {
         val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
         val apps = prefs.getStringSet("apps", emptySet()) ?: emptySet()
@@ -62,13 +63,17 @@ class PingService : VpnService() {
         val builder = Builder()
             .setSession("JoannkaPing")
             .addAddress("10.0.0.2", 32)
+            .addAddress("fd00::2", 128)
             .addDnsServer("8.8.8.8")
             .setMtu(1500)
         for (app in apps) {
             try { builder.addAllowedApplication(app) } catch (e: Exception) {}
         }
-        if (bloquear) builder.addRoute("0.0.0.0", 0)
-        vpnInterface = builder.establish()
+        if (bloquear) {
+            builder.addRoute("0.0.0.0", 0)
+            builder.addRoute("::", 0)
+        }
+        vpnInterface = try { builder.establish() } catch (e: Exception) { null }
         running = true
         val fd = vpnInterface ?: return
         thread {
@@ -78,7 +83,6 @@ class PingService : VpnService() {
                 try {
                     val length = input.read(buffer)
                     if (length <= 0) Thread.sleep(50)
-                    // Paquete leído y descartado = bloqueo
                 } catch (e: Exception) { break }
             }
         }
@@ -94,4 +98,4 @@ class PingService : VpnService() {
 
     override fun onRevoke() { stopVpn(); super.onRevoke() }
     override fun onDestroy() { stopVpn(); super.onDestroy() }
-}
+}    
