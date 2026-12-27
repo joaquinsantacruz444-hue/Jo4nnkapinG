@@ -9,27 +9,229 @@ import android.provider.Settings
 import android.view.*
 import android.widget.*
 
+fun fondoDe(color: String, radio: Int, d: Float) = GradientDrawable().apply {
+    setColor(Color.parseColor(color)); cornerRadius = radio * d
+    setStroke((1 * d).toInt(), Color.parseColor("#333333"))
+}
+
 class MainActivity : Activity() {
+    val prefs by lazy { getSharedPreferences("joannka", MODE_PRIVATE) }
+    fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    fun texto(t: String, tam: Float, color: Int = Color.WHITE) = TextView(this).apply {
+        text = t; textSize = tam; setTextColor(color)
+    }
+    fun tarjeta() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(18), dp(16), dp(18), dp(16))
+        background = fondoDe("#141414", 18, resources.displayMetrics.density)
+        val lp = LinearLayout.LayoutParams(-1, -2); lp.topMargin = dp(14); layoutParams = lp
+    }
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        val titulo = TextView(this); titulo.text = "Joannka Ping"; titulo.textSize = 28f
-        val btn = Button(this); btn.text = "▶ VENTANA FLOTANTE"
-        val stop = Button(this); stop.text = "DETENER"
-        val l = LinearLayout(this); l.orientation = LinearLayout.VERTICAL
-        l.setPadding(60, 80, 60, 60)
-        l.addView(titulo); l.addView(btn); l.addView(stop)
-        setContentView(l)
-        btn.setOnClickListener {
-            if (!Settings.canDrawOverlays(this)) {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                Toast.makeText(this, "Activa el permiso y regresa", Toast.LENGTH_LONG).show()
-            } else {
-                val vpn = VpnService.prepare(this)
-                if (vpn != null) startActivityForResult(vpn, 1)
-                else flotar()
-            }
+        mostrarInicio()
+    }
+
+    fun seleccionadas(): MutableSet<String> =
+        HashSet(prefs.getStringSet("apps", emptySet()) ?: emptySet())
+
+    fun mostrarInicio() {
+        val raiz = LinearLayout(this)
+        raiz.orientation = LinearLayout.VERTICAL
+        raiz.setBackgroundColor(Color.parseColor("#0A0A0A"))
+        raiz.setPadding(dp(18), dp(20), dp(18), dp(10))
+
+        raiz.addView(texto("Joannka Ping", 26f))
+
+        val scroll = ScrollView(this)
+        scroll.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
+        scroll.addView(col); raiz.addView(scroll)
+
+        val card = tarjeta()
+        val sel = seleccionadas()
+        card.addView(texto("⊕  Seleccionar apps", 20f).apply { gravity = Gravity.CENTER })
+        val sub = if (sel.isEmpty()) "Simula las condiciones de red de las apps que elijas"
+            else sel.joinToString(", ") { nombreDe(it) }
+        card.addView(texto(sub, 15f, Color.GRAY).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(14))
+        })
+        card.setOnClickListener { mostrarApps() }
+
+        val iniciar = Button(this)
+        iniciar.text = "🚀  Iniciar"; iniciar.textSize = 18f; iniciar.setTextColor(Color.WHITE)
+        iniciar.background = fondoDe("#1E90FF", 14, resources.displayMetrics.density)
+        iniciar.layoutParams = LinearLayout.LayoutParams(-1, dp(56))
+        iniciar.setOnClickListener { iniciar() }
+        card.addView(iniciar)
+        col.addView(card)
+
+        col.addView(texto("Utilidades", 22f).apply { setPadding(0, dp(22), 0, 0) })
+        val util = tarjeta()
+        util.addView(texto("Personalización avanzada", 17f))
+        util.addView(texto("◎  Botón flotante", 16f, Color.GRAY).apply { setPadding(0, dp(16), 0, 0) })
+        util.addView(texto("Activación rápida", 17f).apply { setPadding(0, dp(20), 0, 0) })
+        val fila = LinearLayout(this)
+        val agitar = texto("📳\nAgitar teléfono", 15f, Color.GRAY).apply {
+            gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            setPadding(0, dp(12), 0, 0)
         }
+        val volumen = texto("🔊\nBotón de volumen", 15f, Color.GRAY).apply {
+            gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            setPadding(0, dp(12), 0, 0)
+        }
+        fila.addView(agitar); fila.addView(volumen); util.addView(fila)
+        util.addView(texto("Utilidades de pantalla", 17f).apply { setPadding(0, dp(20), 0, 0) })
+        util.addView(texto("◎  Mira", 16f, Color.GRAY).apply { setPadding(0, dp(12), 0, 0) })
+        col.addView(util)
+
+        val stop = Button(this); stop.text = "DETENER"
         stop.setOnClickListener { stopService(Intent(this, PingService::class.java)) }
+        col.addView(stop)
+
+        raiz.addView(barraAbajo(0))
+        setContentView(raiz)
+    }
+
+    fun nombreDe(pkg: String): String = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (e: Exception) { pkg }
+
+    fun mostrarApps() {
+        val raiz = LinearLayout(this)
+        raiz.orientation = LinearLayout.VERTICAL
+        raiz.setBackgroundColor(Color.parseColor("#0A0A0A"))
+        raiz.setPadding(dp(18), dp(20), dp(18), dp(10))
+        val titulo = texto("←  Apps de destino", 24f)
+        titulo.setOnClickListener { mostrarInicio() }
+        raiz.addView(titulo)
+
+        val scroll = ScrollView(this)
+        scroll.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
+        scroll.addView(col); raiz.addView(scroll)
+
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(intent, 0)
+            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
+            .distinctBy { it.first }
+            .filter { it.first != packageName }
+            .sortedBy { it.second.lowercase() }
+        val sel = seleccionadas()
+        for ((pkg, nombre) in apps) {
+            val chk = CheckBox(this)
+            chk.text = "$nombre\n$pkg"; chk.textSize = 16f; chk.setTextColor(Color.WHITE)
+            chk.isChecked = sel.contains(pkg)
+            chk.setPadding(dp(8), dp(12), dp(8), dp(12))
+            chk.setOnCheckedChangeListener { _, v ->
+                val s = seleccionadas()
+                if (v) s.add(pkg) else s.remove(pkg)
+                prefs.edit().putStringSet("apps", s).apply()
+            }
+            col.addView(chk)
+        }
+        setContentView(raiz)
+    }
+
+    fun mostrarImpairs() {
+        val raiz = LinearLayout(this)
+        raiz.orientation = LinearLayout.VERTICAL
+        raiz.setBackgroundColor(Color.parseColor("#0A0A0A"))
+        raiz.setPadding(dp(18), dp(20), dp(18), dp(10))
+        raiz.addView(texto("Lista de Impair", 26f))
+        raiz.addView(texto("Todo     Creados por ti", 17f, Color.parseColor("#1E90FF")).apply {
+            setPadding(0, dp(16), 0, 0)
+        })
+        val card = tarjeta()
+        card.addView(texto("Bloqueo total", 19f))
+        card.addView(texto("Descarta todos los paquetes...", 15f, Color.GRAY))
+        card.addView(texto("☁ Joannka Ping ✓", 14f, Color.GRAY).apply { setPadding(0, dp(6), 0, 0) })
+        raiz.addView(card)
+        val crear = Button(this); crear.text = "+  Crear Impair"; crear.textSize = 17f
+        crear.setOnClickListener { mostrarCrear() }
+        raiz.addView(crear)
+        raiz.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) })
+        raiz.addView(barraAbajo(1))
+        setContentView(raiz)
+    }
+
+    fun mostrarCrear() {
+        val raiz = LinearLayout(this)
+        raiz.orientation = LinearLayout.VERTICAL
+        raiz.setBackgroundColor(Color.parseColor("#0A0A0A"))
+        raiz.setPadding(dp(18), dp(20), dp(18), dp(10))
+        val titulo = texto("←  Crear Impair", 24f)
+        titulo.setOnClickListener { mostrarImpairs() }
+        raiz.addView(titulo)
+        val scroll = ScrollView(this)
+        scroll.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
+        scroll.addView(col); raiz.addView(scroll)
+        col.addView(texto("Nombre *", 16f).apply { setPadding(0, dp(16), 0, dp(6)) })
+        col.addView(EditText(this).apply { hint = "Red 3G, red muy mala..."; setTextColor(Color.WHITE) })
+        col.addView(texto("Descripción", 16f).apply { setPadding(0, dp(14), 0, dp(6)) })
+        col.addView(EditText(this).apply { setTextColor(Color.WHITE) })
+        col.addView(texto("Subida     Descarga", 16f, Color.parseColor("#1E90FF")).apply {
+            setPadding(0, dp(18), 0, dp(6))
+        })
+        for (op in listOf("🕐  Retraso de red", "✕  Pérdida de paquetes", "⏸  Pausas de conexión",
+            "◐  Velocidad y cola", "⇅  Orden y paquetes duplicados", "▦  Retención")) {
+            val c = tarjeta(); c.addView(texto(op, 17f)); col.addView(c)
+        }
+        val crear = Button(this); crear.text = "Crear"; crear.textSize = 18f
+        crear.setOnClickListener {
+            Toast.makeText(this, "Pronto, primero el bloqueo total", Toast.LENGTH_SHORT).show()
+        }
+        col.addView(crear)
+        setContentView(raiz)
+    }
+
+    fun mostrarAjustes() {
+        val raiz = LinearLayout(this)
+        raiz.orientation = LinearLayout.VERTICAL
+        raiz.setBackgroundColor(Color.parseColor("#0A0A0A"))
+        raiz.setPadding(dp(18), dp(20), dp(18), dp(10))
+        raiz.addView(texto("Ajustes", 26f))
+        val card = tarjeta()
+        card.addView(texto("Botón flotante", 17f))
+        card.addView(texto("El tamaño y bloquear posición se ajustan desde la burbuja, dejándola presionada.", 15f, Color.GRAY).apply {
+            setPadding(0, dp(8), 0, 0)
+        })
+        raiz.addView(card)
+        raiz.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) })
+        raiz.addView(barraAbajo(2))
+        setContentView(raiz)
+    }
+
+    fun barraAbajo(activa: Int): LinearLayout {
+        val fila = LinearLayout(this)
+        fila.setPadding(0, dp(10), 0, dp(6))
+        val nombres = listOf("⌂\nInicio", "▦\nImpairs", "⚙\nAjustes")
+        for (i in 0..2) {
+            val t = texto(nombres[i], 15f,
+                if (i == activa) Color.WHITE else Color.GRAY)
+            t.gravity = Gravity.CENTER
+            t.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            t.setOnClickListener {
+                when (i) { 0 -> mostrarInicio(); 1 -> mostrarImpairs(); else -> mostrarAjustes() }
+            }
+            fila.addView(t)
+        }
+        return fila
+    }
+
+    fun iniciar() {
+        if (seleccionadas().isEmpty()) {
+            Toast.makeText(this, "Elige al menos una app, por ejemplo Free Fire", Toast.LENGTH_LONG).show()
+            mostrarApps(); return
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            Toast.makeText(this, "Activa el permiso y regresa", Toast.LENGTH_LONG).show()
+        } else {
+            val vpn = VpnService.prepare(this)
+            if (vpn != null) startActivityForResult(vpn, 1) else flotar()
+        }
     }
     fun flotar() {
         startService(Intent(this, PingService::class.java))
@@ -60,10 +262,8 @@ class PingService : VpnService() {
     val handler = Handler(Looper.getMainLooper())
 
     fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    fun fondo(color: String, radio: Int) = GradientDrawable().apply {
-        setColor(Color.parseColor(color)); cornerRadius = dp(radio).toFloat()
-        setStroke(dp(1), Color.parseColor("#333333"))
-    }
+    fun fondo(color: String, radio: Int) =
+        fondoDe(color, radio, resources.displayMetrics.density)
     fun texto(t: String, tamano: Float, color: Int = Color.WHITE) = TextView(this).apply {
         text = t; textSize = tamano; setTextColor(color)
     }
@@ -101,21 +301,10 @@ class PingService : VpnService() {
                 .addAddress("10.0.0.2", 32)
                 .addRoute("0.0.0.0", 0)
                 .addDnsServer("8.8.8.8")
-            val juegos = listOf(
-                "com.dts.freefireth", "com.dts.freefiremax",
-                "com.roblox.client", "com.tencent.ig",
-                "com.mobile.legends", "com.activision.callofduty.shooter",
-                "com.supercell.brawlstars", "com.supercell.clashroyale",
-                "com.mojang.minecraftpe", "com.innersloth.spacemafia",
-                "jp.konami.pesam", "com.ea.gp.fifamobile"
-            )
-            var alguno = false
-            for (j in juegos) {
-                try { b.addAllowedApplication(j); alguno = true } catch (e: Exception) { }
-            }
-            if (!alguno) {
-                Toast.makeText(this, "No tienes ninguno de la lista", Toast.LENGTH_LONG).show()
-                return
+            val apps = getSharedPreferences("joannka", MODE_PRIVATE)
+                .getStringSet("apps", emptySet()) ?: emptySet()
+            for (app in apps) {
+                try { b.addAllowedApplication(app) } catch (e: Exception) { }
             }
             tun = b.establish()
         } catch (e: Exception) {
@@ -270,91 +459,4 @@ class PingService : VpnService() {
         paginas[2].addView(barraTam)
 
         val chkPos = check("Bloquear posición")
-        chkPos.setOnCheckedChangeListener { _, v -> bloquearPos = v }
-        paginas[2].addView(chkPos)
-
-        for (pag in paginas) panel.addView(pag)
-        mostrar(0)
-    }
-
-    fun cambiarSeg(nuevo: Int) {
-        decimas = nuevo.coerceIn(1, 100)
-        txtSeg.text = "Detener: ${fmt(decimas)}s"
-        barra.progress = decimas - 1
-    }
-
-    fun cambiarTam(nuevo: Int) {
-        tam = nuevo.coerceIn(40, 100)
-        txtTam.text = "$tam dp"
-        barraTam.progress = tam - 40
-        burbuja.textSize = tam * 0.4f
-    }
-
-    fun pararBloqueo() {
-        volverInternet()
-        bloqueando = false
-        handler.removeCallbacksAndMessages(null)
-        burbuja.text = "▶"
-        burbuja.textSize = tam * 0.4f
-        burbuja.background = fondo("#1A1A1A", 50)
-    }
-
-    fun bloquear() {
-        if (bloqueando) { pararBloqueo(); return }
-        bloqueando = true
-        cortarInternet()
-        burbuja.background = fondo("#1E90FF", 50)
-        if (ejecutarHasta) {
-            burbuja.text = "■"
-            return
-        }
-        var quedan = decimas
-        burbuja.textSize = tam * 0.32f
-        burbuja.text = fmt(quedan)
-        val cuenta = object : Runnable {
-            override fun run() {
-                quedan--
-                if (quedan > 0) {
-                    burbuja.text = fmt(quedan)
-                    handler.postDelayed(this, 100)
-                } else pararBloqueo()
-            }
-        }
-        handler.postDelayed(cuenta, 100)
-    }
-
-    fun abrirPanel() {
-        if (bloqueando) return
-        wm.removeView(burbuja)
-        p.width = dp(320); p.height = -2
-        wm.addView(panel, p)
-    }
-
-    fun cerrarPanel() {
-        wm.removeView(panel)
-        p.width = dp(tam); p.height = dp(tam)
-        wm.addView(burbuja, p)
-    }
-
-    fun arrastrar(v: View) {
-        var dx = 0f; var dy = 0f; var ix = 0; var iy = 0
-        v.setOnTouchListener { _, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> { dx = e.rawX; dy = e.rawY; ix = p.x; iy = p.y }
-                MotionEvent.ACTION_MOVE -> {
-                    p.x = ix + (e.rawX - dx).toInt()
-                    p.y = iy + (e.rawY - dy).toInt()
-                    wm.updateViewLayout(panel, p)
-                }
-            }
-            true
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        pararBloqueo()
-        try { wm.removeView(burbuja) } catch (e: Exception) {}
-        try { wm.removeView(panel) } catch (e: Exception) {}
-    }
-}
+        chkPos.setOnCheckedChangeListener { _, v
