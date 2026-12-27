@@ -262,16 +262,7 @@ class MainActivity : Activity() {
             if (vpn != null) startActivityForResult(vpn, 1) else flotar()
         }
     }
-    fun flotar() {
-        stopService(Intent(this, PingService::class.java)); startService(Intent(this, PingService::class.java))
-        Toast.makeText(this, "VPN conectada", Toast.LENGTH_SHORT).show()
-    }
-    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
-        super.onActivityResult(req, res, data)
-        if (req == 1 && res == RESULT_OK) flotar() else Toast.makeText(this, "Sin permiso VPN no bloquea", Toast.LENGTH_LONG).show()
-    }
-}
-package com.joaquin.joannkaping
+    package com.joaquin.joannkaping
 import android.app.*
 import android.content.*
 import android.graphics.*
