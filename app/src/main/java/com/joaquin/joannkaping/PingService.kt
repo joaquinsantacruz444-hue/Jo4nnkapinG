@@ -124,7 +124,10 @@ class PingService : VpnService() {
         val clave = "$srcPort-${ipStr(dstIp)}-$dstPort"
         var socket = udpSesiones[clave]
         if (socket == null || socket.isClosed) {
-            socket = DatagramSocket(); protect(socket); udpSesiones[clave] = socket
+            socket = DatagramSocket()
+            try { socket.receiveBufferSize = 1024 * 1024 } catch (e: Exception) {}
+            try { socket.sendBufferSize = 1024 * 1024 } catch (e: Exception) {}
+            protect(socket); udpSesiones[clave] = socket
             val s = socket
             thread {
                 val buf = ByteArray(32767)
