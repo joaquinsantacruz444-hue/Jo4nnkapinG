@@ -72,6 +72,12 @@ class PingService : VpnService() {
         text = t; textSize = 15f; setTextColor(Color.WHITE)
         setPadding(0, dp(8), 0, dp(8))
     }
+    fun botonChico(t: String) = Button(this).apply {
+        text = t; textSize = 18f
+        minWidth = 0; minimumWidth = 0
+        setPadding(0, 0, 0, 0)
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+    }
     fun fmt(d: Int) = "${d / 10},${d % 10}"
 
     override fun onBind(i: Intent?) = super.onBind(i)
@@ -185,162 +191,4 @@ class PingService : VpnService() {
 
         val chkHasta = check("Ejecutar hasta detener")
         chkHasta.setOnCheckedChangeListener { _, v -> ejecutarHasta = v }
-        paginas[0].addView(chkHasta)
-
-        val filaSeg = LinearLayout(this)
-        filaSeg.gravity = Gravity.CENTER_VERTICAL
-        txtSeg = texto("Detener de...  2,0s", 15f)
-        txtSeg.setSingleLine(true)
-        txtSeg.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        val bMenos = Button(this); bMenos.text = "-"
-        val bMas = Button(this); bMas.text = "+"
-        bMenos.setOnClickListener { cambiarSeg(decimas - 1) }
-        bMas.setOnClickListener { cambiarSeg(decimas + 1) }
-        filaSeg.addView(txtSeg); filaSeg.addView(bMenos); filaSeg.addView(bMas)
-        paginas[0].addView(filaSeg)
-
-        barra = SeekBar(this); barra.max = 99; barra.progress = 19
-        barra.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, prog: Int, user: Boolean) { if (user) cambiarSeg(prog + 1) }
-            override fun onStartTrackingTouch(s: SeekBar?) {}
-            override fun onStopTrackingTouch(s: SeekBar?) {}
-        })
-        paginas[0].addView(barra)
-
-        val lista = texto("Lista de Impair", 16f)
-        lista.setPadding(0, dp(12), 0, dp(8))
-        paginas[0].addView(lista)
-
-        val filaChips = LinearLayout(this)
-        val chipTodo = texto("  Todo  ", 14f)
-        chipTodo.background = fondo("#1E90FF", 20)
-        chipTodo.setPadding(dp(10), dp(5), dp(10), dp(5))
-        val chipMios = texto("  Creados por ti  ", 14f, Color.GRAY)
-        chipMios.background = fondo("#2A2A2A", 20)
-        chipMios.setPadding(dp(10), dp(5), dp(10), dp(5))
-        filaChips.addView(chipTodo); filaChips.addView(chipMios)
-        paginas[0].addView(filaChips)
-
-        val impair = texto("Bloqueo total  ✓\nDescarta todo...", 15f, Color.parseColor("#1E90FF"))
-        impair.setPadding(dp(12), dp(10), dp(12), dp(10))
-        impair.background = fondo("#1C1C1C", 14)
-        val lpImpair = LinearLayout.LayoutParams(-1, -2)
-        lpImpair.topMargin = dp(12)
-        impair.layoutParams = lpImpair
-        paginas[0].addView(impair)
-
-        paginas[1].addView(check("Sensor de agitación"))
-        val aj1 = texto("Ajustes del sensor        >", 15f, Color.GRAY)
-        aj1.setPadding(0, dp(6), 0, dp(6)); paginas[1].addView(aj1)
-        paginas[1].addView(check("Sensor de botón de volumen"))
-        val aj2 = texto("Ajustes del sensor        >", 15f, Color.GRAY)
-        aj2.setPadding(0, dp(6), 0, dp(6)); paginas[1].addView(aj2)
-
-        val botonFlotante = texto("Botón flotante            >", 16f)
-        botonFlotante.setPadding(0, dp(8), 0, dp(8))
-        paginas[2].addView(botonFlotante)
-
-        val filaTam = LinearLayout(this)
-        val lblTam = texto("Tamaño mini", 16f)
-        lblTam.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        txtTam = texto("56 dp", 16f, Color.GRAY)
-        filaTam.addView(lblTam); filaTam.addView(txtTam)
-        paginas[2].addView(filaTam)
-
-        barraTam = SeekBar(this); barraTam.max = 60; barraTam.progress = 16
-        barraTam.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, prog: Int, user: Boolean) { if (user) cambiarTam(prog + 40) }
-            override fun onStartTrackingTouch(s: SeekBar?) {}
-            override fun onStopTrackingTouch(s: SeekBar?) {}
-        })
-        paginas[2].addView(barraTam)
-
-        val chkPos = check("Bloquear posición")
-        chkPos.setOnCheckedChangeListener { _, v -> bloquearPos = v }
-        paginas[2].addView(chkPos)
-
-        for (pag in paginas) panel.addView(pag)
-        mostrar(0)
-    }
-
-    fun cambiarSeg(nuevo: Int) {
-        decimas = nuevo.coerceIn(1, 100)
-        txtSeg.text = "Detener de...  ${fmt(decimas)}s"
-        barra.progress = decimas - 1
-    }
-
-    fun cambiarTam(nuevo: Int) {
-        tam = nuevo.coerceIn(40, 100)
-        txtTam.text = "$tam dp"
-        barraTam.progress = tam - 40
-        burbuja.textSize = tam * 0.4f
-    }
-
-    fun pararBloqueo() {
-        volverInternet()
-        bloqueando = false
-        handler.removeCallbacksAndMessages(null)
-        burbuja.text = "▶"
-        burbuja.textSize = tam * 0.4f
-        burbuja.background = fondo("#1A1A1A", 50)
-    }
-
-    fun bloquear() {
-        if (bloqueando) { pararBloqueo(); return }
-        bloqueando = true
-        cortarInternet()
-        burbuja.background = fondo("#1E90FF", 50)
-        if (ejecutarHasta) {
-            burbuja.text = "■"
-            return
-        }
-        var quedan = decimas
-        burbuja.textSize = tam * 0.32f
-        burbuja.text = fmt(quedan)
-        val cuenta = object : Runnable {
-            override fun run() {
-                quedan--
-                if (quedan > 0) {
-                    burbuja.text = fmt(quedan)
-                    handler.postDelayed(this, 100)
-                } else pararBloqueo()
-            }
-        }
-        handler.postDelayed(cuenta, 100)
-    }
-
-    fun abrirPanel() {
-        if (bloqueando) return
-        wm.removeView(burbuja)
-        p.width = dp(320); p.height = -2
-        wm.addView(panel, p)
-    }
-
-    fun cerrarPanel() {
-        wm.removeView(panel)
-        p.width = dp(tam); p.height = dp(tam)
-        wm.addView(burbuja, p)
-    }
-
-    fun arrastrar(v: View) {
-        var dx = 0f; var dy = 0f; var ix = 0; var iy = 0
-        v.setOnTouchListener { _, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> { dx = e.rawX; dy = e.rawY; ix = p.x; iy = p.y }
-                MotionEvent.ACTION_MOVE -> {
-                    p.x = ix + (e.rawX - dx).toInt()
-                    p.y = iy + (e.rawY - dy).toInt()
-                    wm.updateViewLayout(panel, p)
-                }
-            }
-            true
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        pararBloqueo()
-        try { wm.removeView(burbuja) } catch (e: Exception) {}
-        try { wm.removeView(panel) } catch (e: Exception) {}
-    }
-}
+        paginas[0].
