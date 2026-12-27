@@ -110,7 +110,7 @@ class MainActivity : Activity() {
     fun impairs() {
         val (raiz, col) = pantalla("Lista de Impair")
         col.addView(tx("Todo     Creados por ti", 17f, Color.parseColor("#1E90FF")).apply {
-            setPadding(0, dp(16), 0, 0)
+            setPadding(0, dp(16), 0, dp(6))
         })
         val card = tarjeta()
         card.addView(tx("Bloqueo total", 19f))
@@ -184,6 +184,7 @@ class MainActivity : Activity() {
         }
     }
     fun flotar() {
+        stopService(Intent(this, PingService::class.java))
         startService(Intent(this, PingService::class.java))
         Toast.makeText(this, "VPN conectada", Toast.LENGTH_SHORT).show()
     }
@@ -230,12 +231,11 @@ class PingService : VpnService() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         p.gravity = Gravity.TOP or Gravity.START; p.x = dp(16); p.y = dp(120)
         crearBurbuja(); crearPanel(); wm.addView(burbuja, p)
-                Thread { establecer(false) }.start()
+        Thread { establecer(false) }.start()
     }
 
-        @Synchronized fun establecer(bloquear: Boolean) {
-        try { tun?.close() } catch (e: Exception) { }
-        tun = null
+    @Synchronized fun establecer(bloquear: Boolean) {
+        if (destruyendo) return
         try {
             val b = Builder().setSession("Joannka Ping")
                 .addAddress("10.0.0.2", 32).addDnsServer("8.8.8.8")
@@ -244,29 +244,27 @@ class PingService : VpnService() {
             val apps = getSharedPreferences("joannka", MODE_PRIVATE)
                 .getStringSet("apps", emptySet()) ?: emptySet()
             for (app in apps) try { b.addAllowedApplication(app) } catch (e: Exception) { }
+            val viejo = tun
             tun = b.establish()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Error VPN: ${e.message}", Toast.LENGTH_LONG).show()
-        }
+            try { viejo?.close() } catch (e: Exception) { }
+        } catch (e: Exception) { }
     }
-        fun cortar() { Thread { establecer(true) }.start() }
-    fun volver() {
-        if (destruyendo) {
-            try { tun?.close() } catch (e: Exception) { }
-            tun = null
-                } else Thread { establecer(false) }.start()
-    }
+    fun cortar() { Thread { establecer(true) }.start() }
+    fun volver() { Thread { establecer(false) }.start() }
 
     fun crearBurbuja() {
         burbuja = tx("🚀", 22f); burbuja.gravity = Gravity.CENTER
         burbuja.background = fondo("#1A1A1A", 50)
         var dx = 0f; var dy = 0f; var ix = 0; var iy = 0
-        var movio = false; var abrio = false
+        var movio = false; var abrio = false; var ignorarUp = false
         val largo = Runnable { abrio = true; abrirPanel() }
         burbuja.setOnTouchListener { v, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (bloqueando) { parar(); return@setOnTouchListener true }
+                    if (bloqueando) {
+                        parar(); ignorarUp = true
+                        return@setOnTouchListener true
+                    }
                     dx = e.rawX; dy = e.rawY; ix = p.x; iy = p.y
                     movio = false; abrio = false; handler.postDelayed(largo, 500)
                 }
@@ -279,7 +277,8 @@ class PingService : VpnService() {
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(largo)
-                    if (!movio && !abrio) bloquear()
+                    if (ignorarUp) ignorarUp = false
+                    else if (!movio && !abrio) bloquear()
                 }
             }
             true
@@ -429,7 +428,10 @@ class PingService : VpnService() {
         }
     }
     override fun onDestroy() {
-        super.onDestroy(); destruyendo = true; parar()
+        super.onDestroy(); destruyendo = true
+        handler.removeCallbacksAndMessages(null)
+        try { tun?.close() } catch (e: Exception) {}
+        tun = null
         try { wm.removeView(burbuja) } catch (e: Exception) {}
         try { wm.removeView(panel) } catch (e: Exception) {}
     }
