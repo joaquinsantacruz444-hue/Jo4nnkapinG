@@ -111,6 +111,11 @@ class PingService : VpnService() {
     private fun puerto(p: ByteArray, o: Int) =
         ((p[o].toInt() and 0xFF) shl 8) or (p[o + 1].toInt() and 0xFF)
 
+    private fun esperarBajada() {
+        val falta = pauseUntil - System.currentTimeMillis()
+        if (falta > 0) Thread.sleep(falta)
+    }
+
     private fun procesarUdp(p: ByteArray, ihl: Int, fin: Int) {
         if (fin < ihl + 8) return
         val srcIp = p.copyOfRange(12, 16); val dstIp = p.copyOfRange(16, 20)
@@ -126,7 +131,9 @@ class PingService : VpnService() {
                 while (running.get() && !s.isClosed) {
                     try {
                         val resp = DatagramPacket(buf, buf.size); s.receive(resp)
-                        escribir(armarUdp(dstIp, srcIp, dstPort, srcPort, buf.copyOf(resp.length)))
+                        val respuesta = buf.copyOf(resp.length)
+                        if (srcPort != 53) esperarBajada()
+                        escribir(armarUdp(dstIp, srcIp, dstPort, srcPort, respuesta))
                     } catch (e: Exception) { break }
                 }
             }
@@ -178,7 +185,9 @@ class PingService : VpnService() {
                         while (running.get() && !s.socket.isClosed) {
                             val n = entrada.read(buf)
                             if (n < 0) break
-                            enviarTcp(s, 0x18, buf.copyOf(n))
+                            val pedazo = buf.copyOf(n)
+                            esperarBajada()
+                            enviarTcp(s, 0x18, pedazo)
                             s.serverNext += n
                         }
                         enviarTcp(s, 0x11, ByteArray(0))
