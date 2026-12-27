@@ -224,4 +224,197 @@ class PingService : VpnService() {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         p.gravity = Gravity.TOP or Gravity.START; p.x = dp(16); p.y = dp(120)
-       
+        crearBurbuja(); crearPanel(); wm.addView(burbuja, p)
+    }
+
+    fun cortar() {
+        try {
+            val b = Builder().setSession("Joannka Ping")
+                .addAddress("10.0.0.2", 32).addRoute("0.0.0.0", 0).addDnsServer("8.8.8.8")
+            val apps = getSharedPreferences("joannka", MODE_PRIVATE)
+                .getStringSet("apps", emptySet()) ?: emptySet()
+            for (app in apps) try { b.addAllowedApplication(app) } catch (e: Exception) { }
+            tun = b.establish()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Error VPN: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+    fun volver() { try { tun?.close() } catch (e: Exception) { }; tun = null }
+
+    fun crearBurbuja() {
+        burbuja = tx("▶", 22f); burbuja.gravity = Gravity.CENTER
+        burbuja.background = fondo("#1A1A1A", 50)
+        var dx = 0f; var dy = 0f; var ix = 0; var iy = 0
+        var movio = false; var abrio = false
+        val largo = Runnable { abrio = true; abrirPanel() }
+        burbuja.setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (bloqueando) { parar(); return@setOnTouchListener true }
+                    dx = e.rawX; dy = e.rawY; ix = p.x; iy = p.y
+                    movio = false; abrio = false; handler.postDelayed(largo, 500)
+                }
+                MotionEvent.ACTION_MOVE -> if (!bloquearPos) {
+                    val mx = (e.rawX - dx).toInt(); val my = (e.rawY - dy).toInt()
+                    if (Math.abs(mx) > 10 || Math.abs(my) > 10) {
+                        movio = true; handler.removeCallbacks(largo)
+                    }
+                    p.x = ix + mx; p.y = iy + my; wm.updateViewLayout(burbuja, p)
+                }
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(largo)
+                    if (!movio && !abrio) bloquear()
+                }
+            }
+            true
+        }
+    }
+
+    fun crearPanel() {
+        panel = LinearLayout(this); panel.orientation = LinearLayout.VERTICAL
+        panel.setPadding(dp(18), dp(14), dp(18), dp(18))
+        panel.background = fondo("#101010", 20)
+        val filaTitulo = LinearLayout(this)
+        val titulo = tx("Joannka Ping", 20f)
+        titulo.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        val menos = tx("  —  ", 20f); menos.setOnClickListener { cerrarPanel() }
+        filaTitulo.addView(titulo); filaTitulo.addView(menos)
+        panel.addView(filaTitulo); arrastrar(filaTitulo)
+        val paginas = Array(3) { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
+        val filaTabs = LinearLayout(this); filaTabs.setPadding(0, dp(10), 0, dp(6))
+        val tabs = listOf("◆", "((•))", "☰").map { icono ->
+            tx(icono, 18f, Color.GRAY).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                filaTabs.addView(this)
+            }
+        }
+        fun mostrar(n: Int) {
+            for (i in 0..2) {
+                paginas[i].visibility = if (i == n) View.VISIBLE else View.GONE
+                var color = Color.GRAY; if (i == n) color = Color.parseColor("#1E90FF")
+                tabs[i].setTextColor(color)
+            }
+        }
+        for (i in 0..2) tabs[i].setOnClickListener { mostrar(i) }
+        panel.addView(filaTabs)
+        val chkHasta = check("Ejecutar hasta detener")
+        chkHasta.setOnCheckedChangeListener { _, v -> ejecutarHasta = v }
+        paginas[0].addView(chkHasta)
+        val filaSeg = LinearLayout(this); filaSeg.gravity = Gravity.CENTER_VERTICAL
+        txtSeg = tx("Detener: 2,0s", 16f); txtSeg.setSingleLine(true)
+        txtSeg.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        val bMenos = botonChico("-"); val bMas = botonChico("+")
+        bMenos.setOnClickListener { cambiarSeg(decimas - 1) }
+        bMas.setOnClickListener { cambiarSeg(decimas + 1) }
+        filaSeg.addView(txtSeg); filaSeg.addView(bMenos); filaSeg.addView(bMas)
+        paginas[0].addView(filaSeg)
+        barraSeg = SeekBar(this); barraSeg.max = 99; barraSeg.progress = 19
+        barraSeg.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, prog: Int, user: Boolean) {
+                if (user) cambiarSeg(prog + 1)
+            }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
+        paginas[0].addView(barraSeg)
+        paginas[0].addView(tx("Lista de Impair", 16f).apply { setPadding(0, dp(12), 0, dp(8)) })
+        val filaChips = LinearLayout(this)
+        val chipTodo = tx("  Todo  ", 14f); chipTodo.background = fondo("#1E90FF", 20)
+        chipTodo.setPadding(dp(10), dp(5), dp(10), dp(5))
+        val chipMios = tx("  Creados por ti  ", 14f, Color.GRAY)
+        chipMios.background = fondo("#2A2A2A", 20)
+        chipMios.setPadding(dp(10), dp(5), dp(10), dp(5))
+        filaChips.addView(chipTodo); filaChips.addView(chipMios)
+        paginas[0].addView(filaChips)
+        val impair = tx("Bloqueo total  ✓\nDescarta todo...", 15f, Color.parseColor("#1E90FF"))
+        impair.setPadding(dp(12), dp(10), dp(12), dp(10))
+        impair.background = fondo("#1C1C1C", 14)
+        impair.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+        paginas[0].addView(impair)
+        paginas[1].addView(check("Sensor de agitación"))
+        paginas[1].addView(tx("Ajustes del sensor        >", 15f, Color.GRAY).apply {
+            setPadding(0, dp(6), 0, dp(6))
+        })
+        paginas[1].addView(check("Sensor de botón de volumen"))
+        paginas[1].addView(tx("Ajustes del sensor        >", 15f, Color.GRAY).apply {
+            setPadding(0, dp(6), 0, dp(6))
+        })
+        paginas[2].addView(tx("Botón flotante            >", 16f).apply {
+            setPadding(0, dp(8), 0, dp(8))
+        })
+        val filaTam = LinearLayout(this)
+        val lblTam = tx("Tamaño mini", 16f)
+        lblTam.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        txtTam = tx("56 dp", 16f, Color.GRAY)
+        filaTam.addView(lblTam); filaTam.addView(txtTam)
+        paginas[2].addView(filaTam)
+        barraTam = SeekBar(this); barraTam.max = 60; barraTam.progress = 16
+        barraTam.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, prog: Int, user: Boolean) {
+                if (user) cambiarTam(prog + 40)
+            }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
+        paginas[2].addView(barraTam)
+        val chkPos = check("Bloquear posición")
+        chkPos.setOnCheckedChangeListener { _, v -> bloquearPos = v }
+        paginas[2].addView(chkPos)
+        for (pag in paginas) panel.addView(pag)
+        mostrar(0)
+    }
+
+    fun cambiarSeg(nuevo: Int) {
+        decimas = nuevo.coerceIn(1, 100)
+        txtSeg.text = "Detener: ${fmt(decimas)}s"; barraSeg.progress = decimas - 1
+    }
+    fun cambiarTam(nuevo: Int) {
+        tam = nuevo.coerceIn(40, 100); txtTam.text = "$tam dp"
+        barraTam.progress = tam - 40; burbuja.textSize = tam * 0.4f
+    }
+    fun parar() {
+        volver(); bloqueando = false; handler.removeCallbacksAndMessages(null)
+        burbuja.text = "▶"; burbuja.textSize = tam * 0.4f
+        burbuja.background = fondo("#1A1A1A", 50)
+    }
+    fun bloquear() {
+        if (bloqueando) { parar(); return }
+        bloqueando = true; cortar(); burbuja.background = fondo("#1E90FF", 50)
+        if (ejecutarHasta) { burbuja.text = "■"; return }
+        var quedan = decimas; burbuja.textSize = tam * 0.32f; burbuja.text = fmt(quedan)
+        val cuenta = object : Runnable {
+            override fun run() {
+                quedan--
+                if (quedan > 0) { burbuja.text = fmt(quedan); handler.postDelayed(this, 100) }
+                else parar()
+            }
+        }
+        handler.postDelayed(cuenta, 100)
+    }
+    fun abrirPanel() {
+        if (bloqueando) return
+        wm.removeView(burbuja); p.width = dp(320); p.height = -2; wm.addView(panel, p)
+    }
+    fun cerrarPanel() {
+        wm.removeView(panel); p.width = dp(tam); p.height = dp(tam); wm.addView(burbuja, p)
+    }
+    fun arrastrar(v: View) {
+        var dx = 0f; var dy = 0f; var ix = 0; var iy = 0
+        v.setOnTouchListener { _, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { dx = e.rawX; dy = e.rawY; ix = p.x; iy = p.y }
+                MotionEvent.ACTION_MOVE -> {
+                    p.x = ix + (e.rawX - dx).toInt(); p.y = iy + (e.rawY - dy).toInt()
+                    wm.updateViewLayout(panel, p)
+                }
+            }
+            true
+        }
+    }
+    override fun onDestroy() {
+        super.onDestroy(); parar()
+        try { wm.removeView(burbuja) } catch (e: Exception) {}
+        try { wm.removeView(panel) } catch (e: Exception) {}
+    }
+}
