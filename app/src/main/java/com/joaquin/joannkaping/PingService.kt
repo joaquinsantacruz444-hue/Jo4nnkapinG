@@ -20,15 +20,14 @@ class PingService : VpnService() {
     private var vpnInterface: ParcelFileDescriptor? = null
     private val running = AtomicBoolean(false)
     @Volatile private var pauseUntil = 0L
+    @Volatile private var impairUntil = 0L
     private var salida: FileOutputStream? = null
     private val candadoSalida = Any()
     private val udpSesiones = ConcurrentHashMap<String, DatagramSocket>()
     private val tcpSesiones = ConcurrentHashMap<String, TcpSesion>()
 
-    // Impair continuo estilo Play Ping
-    @Volatile private var retardoContinuo = 0L
-    @Volatile private var perdidaContinua = 0L
-    @Volatile private var ultimaLectura = 0L
+    @Volatile private var retardoImpair = 0L
+    @Volatile private var perdidaImpair = 0L
 
     class TcpSesion(
         val srcIp: ByteArray, val dstIp: ByteArray,
@@ -97,29 +96,24 @@ class PingService : VpnService() {
         return mayor
     }
 
-    private fun refrescarImpair() {
-        val ahora = System.currentTimeMillis()
-        if (ahora - ultimaLectura < 2000) return
-        ultimaLectura = ahora
-        thread {
-            retardoContinuo = buscarValor(
-                listOf("retardo", "delay", "latencia", "latency", "ret_base", "retbase"))
-            perdidaContinua = buscarValor(
-                listOf("perdida", "pérdida", "loss", "per_aleatoria", "perdida_aleatoria"))
-                .coerceIn(0L, 100L)
-        }
+    private fun leerImpair() {
+        retardoImpair = buscarValor(
+            listOf("retardo", "delay", "latencia", "latency", "ret_base", "retbase"))
+        perdidaImpair = buscarValor(
+            listOf("perdida", "pérdida", "loss", "per_aleatoria", "perdida_aleatoria"))
+            .coerceIn(0L, 100L)
     }
 
-    private fun sePierde(): Boolean {
-        refrescarImpair()
-        return perdidaContinua > 0 && Random.nextInt(100) < perdidaContinua
-    }
+    private fun impairActivo() = System.currentTimeMillis() < impairUntil
 
-    // Retraso total: el continuo del Impair + lo que falte del bloqueo de la burbuja
+    private fun sePierde(): Boolean =
+        impairActivo() && perdidaImpair > 0 && Random.nextInt(100) < perdidaImpair
+
     private fun retrasoTotal(): Long {
-        refrescarImpair()
         val faltaPausa = pauseUntil - System.currentTimeMillis()
-        return retardoContinuo + if (faltaPausa > 0) faltaPausa else 0L
+        val dePausa = if (faltaPausa > 0) faltaPausa else 0L
+        val deImpair = if (impairActivo()) retardoImpair else 0L
+        return dePausa + deImpair
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -128,7 +122,20 @@ class PingService : VpnService() {
             "PAUSE" -> {
                 val ms = intent.getLongExtra("duration", 0L)
                 if (!running.get()) thread { establecer() }
-                pauseUntil = if (ms <= 0L) 0L else System.currentTimeMillis() + ms
+                if (ms <= 0L) {
+                    pauseUntil = 0L; impairUntil = 0L
+                    return START_STICKY
+                }
+                leerImpair()
+                if (retardoImpair > 0 || perdidaImpair > 0) {
+                    // Hay Impair: solo se siente durante el conteo, sin bloqueo total
+                    impairUntil = System.currentTimeMillis() + ms
+                    pauseUntil = 0L
+                } else {
+                    // Sin Impair: bloqueo total de siempre
+                    pauseUntil = System.currentTimeMillis() + ms
+                    impairUntil = 0L
+                }
                 return START_STICKY
             }
         }
@@ -138,7 +145,6 @@ class PingService : VpnService() {
 
     private fun establecer() {
         if (!running.compareAndSet(false, true)) return
-        refrescarImpair()
         val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
         val apps = prefs.getStringSet("apps", emptySet()) ?: emptySet()
         val builder = Builder()
@@ -405,8 +411,7 @@ class PingService : VpnService() {
     }
 
     private fun stopVpn() {
-        running.set(false); pauseUntil = 0L
-        retardoContinuo = 0L; perdidaContinua = 0L
+        running.set(false); pauseUntil = 0L; impairUntil = 0L
         for (s in udpSesiones.values) try { s.close() } catch (e: Exception) {}
         for (s in tcpSesiones.values) try { s.socket.close() } catch (e: Exception) {}
         udpSesiones.clear(); tcpSesiones.clear()
