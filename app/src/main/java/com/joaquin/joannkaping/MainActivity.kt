@@ -45,12 +45,11 @@ class MainActivity : Activity() {
     fun inicio() {
         val (raiz, col) = pantalla("Joannka Ping")
         val card = tarjeta()
-        card.addView(tx("⊕  Seleccionar apps", 20f).apply { gravity = Gravity.CENTER })
-        var sub = "Simula las condiciones de red de las apps que elijas"
-        if (sel().isNotEmpty()) sub = sel().joinToString(", ") { nombreDe(it) }
-        card.addView(tx(sub, 15f, Color.GRAY).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(14))
-        })
+        card.addView(tx("⚡  Conexión básica", 17f, Color.GRAY))
+        card.addView(tx("Apps seleccionadas", 19f).apply { setPadding(0, dp(10), 0, 0) })
+        var sub = "Ninguna, toca para elegir"
+        if (sel().isNotEmpty()) sub = sel().joinToString("\n") { "▦  " + nombreDe(it) }
+        card.addView(tx(sub, 16f, Color.GRAY).apply { setPadding(0, dp(8), 0, dp(14)) })
         card.setOnClickListener { apps() }
         val btn = Button(this); btn.text = "🚀  Iniciar"; btn.textSize = 18f
         btn.setTextColor(Color.WHITE)
@@ -58,6 +57,11 @@ class MainActivity : Activity() {
         btn.layoutParams = LinearLayout.LayoutParams(-1, dp(56))
         btn.setOnClickListener { iniciar() }
         card.addView(btn); col.addView(card)
+        col.addView(tx("Panel flotante", 17f).apply { setPadding(0, dp(18), 0, 0) })
+        col.addView(tx("  Botón flotante 1  ", 15f).apply {
+            background = fondoDe("#1E90FF", 20, resources.displayMetrics.density)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        })
         col.addView(tx("Utilidades", 22f).apply { setPadding(0, dp(22), 0, 0) })
         val util = tarjeta()
         util.addView(tx("Personalización avanzada", 17f))
@@ -75,7 +79,7 @@ class MainActivity : Activity() {
         util.addView(tx("Utilidades de pantalla", 17f).apply { setPadding(0, dp(20), 0, 0) })
         util.addView(tx("◎  Mira", 16f, Color.GRAY).apply { setPadding(0, dp(12), 0, 0) })
         col.addView(util)
-        val stop = Button(this); stop.text = "DETENER"
+        val stop = Button(this); stop.text = "Detener"
         stop.setOnClickListener { stopService(Intent(this, PingService::class.java)) }
         col.addView(stop)
         raiz.addView(barra(0)); setContentView(raiz)
@@ -181,7 +185,7 @@ class MainActivity : Activity() {
     }
     fun flotar() {
         startService(Intent(this, PingService::class.java))
-        Toast.makeText(this, "Flotando", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "VPN conectada", Toast.LENGTH_SHORT).show()
     }
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
@@ -200,6 +204,7 @@ class PingService : VpnService() {
     lateinit var barraTam: SeekBar
     var decimas = 20; var tam = 56
     var bloqueando = false; var ejecutarHasta = false; var bloquearPos = false
+    var destruyendo = false
     var tun: ParcelFileDescriptor? = null
     val handler = Handler(Looper.getMainLooper())
     fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -225,12 +230,17 @@ class PingService : VpnService() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         p.gravity = Gravity.TOP or Gravity.START; p.x = dp(16); p.y = dp(120)
         crearBurbuja(); crearPanel(); wm.addView(burbuja, p)
+        establecer(false)
     }
 
-    fun cortar() {
+    fun establecer(bloquear: Boolean) {
+        try { tun?.close() } catch (e: Exception) { }
+        tun = null
         try {
             val b = Builder().setSession("Joannka Ping")
-                .addAddress("10.0.0.2", 32).addRoute("0.0.0.0", 0).addDnsServer("8.8.8.8")
+                .addAddress("10.0.0.2", 32).addDnsServer("8.8.8.8")
+            if (bloquear) b.addRoute("0.0.0.0", 0)
+            else b.addRoute("10.0.0.0", 24)
             val apps = getSharedPreferences("joannka", MODE_PRIVATE)
                 .getStringSet("apps", emptySet()) ?: emptySet()
             for (app in apps) try { b.addAllowedApplication(app) } catch (e: Exception) { }
@@ -239,10 +249,16 @@ class PingService : VpnService() {
             Toast.makeText(this, "Error VPN: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
-    fun volver() { try { tun?.close() } catch (e: Exception) { }; tun = null }
+    fun cortar() = establecer(true)
+    fun volver() {
+        if (destruyendo) {
+            try { tun?.close() } catch (e: Exception) { }
+            tun = null
+        } else establecer(false)
+    }
 
     fun crearBurbuja() {
-        burbuja = tx("▶", 22f); burbuja.gravity = Gravity.CENTER
+        burbuja = tx("🚀", 22f); burbuja.gravity = Gravity.CENTER
         burbuja.background = fondo("#1A1A1A", 50)
         var dx = 0f; var dy = 0f; var ix = 0; var iy = 0
         var movio = false; var abrio = false
@@ -375,7 +391,7 @@ class PingService : VpnService() {
     }
     fun parar() {
         volver(); bloqueando = false; handler.removeCallbacksAndMessages(null)
-        burbuja.text = "▶"; burbuja.textSize = tam * 0.4f
+        burbuja.text = "🚀"; burbuja.textSize = tam * 0.4f
         burbuja.background = fondo("#1A1A1A", 50)
     }
     fun bloquear() {
@@ -413,7 +429,7 @@ class PingService : VpnService() {
         }
     }
     override fun onDestroy() {
-        super.onDestroy(); parar()
+        super.onDestroy(); destruyendo = true; parar()
         try { wm.removeView(burbuja) } catch (e: Exception) {}
         try { wm.removeView(panel) } catch (e: Exception) {}
     }
