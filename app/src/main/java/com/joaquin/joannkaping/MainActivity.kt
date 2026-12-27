@@ -40,7 +40,6 @@ class MainActivity : Activity() {
         raiz.orientation = LinearLayout.VERTICAL
         raiz.setBackgroundColor(Color.parseColor("#0A0A0A"))
         raiz.setPadding(dp(18), dp(20), dp(18), dp(10))
-
         raiz.addView(texto("Joannka Ping", 26f))
 
         val scroll = ScrollView(this)
@@ -51,8 +50,8 @@ class MainActivity : Activity() {
         val card = tarjeta()
         val sel = seleccionadas()
         card.addView(texto("⊕  Seleccionar apps", 20f).apply { gravity = Gravity.CENTER })
-        val sub = if (sel.isEmpty()) "Simula las condiciones de red de las apps que elijas"
-            else sel.joinToString(", ") { nombreDe(it) }
+        var sub = "Simula las condiciones de red de las apps que elijas"
+        if (sel.isNotEmpty()) sub = sel.joinToString(", ") { nombreDe(it) }
         card.addView(texto(sub, 15f, Color.GRAY).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(14))
         })
@@ -208,8 +207,9 @@ class MainActivity : Activity() {
         fila.setPadding(0, dp(10), 0, dp(6))
         val nombres = listOf("⌂\nInicio", "▦\nImpairs", "⚙\nAjustes")
         for (i in 0..2) {
-            val t = texto(nombres[i], 15f,
-                if (i == activa) Color.WHITE else Color.GRAY)
+            var color = Color.GRAY
+            if (i == activa) color = Color.WHITE
+            val t = texto(nombres[i], 15f, color)
             t.gravity = Gravity.CENTER
             t.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             t.setOnClickListener {
@@ -380,7 +380,9 @@ class PingService : VpnService() {
         fun mostrar(n: Int) {
             for (i in 0..2) {
                 paginas[i].visibility = if (i == n) View.VISIBLE else View.GONE
-                tabs[i].setTextColor(if (i == n) Color.parseColor("#1E90FF") else Color.GRAY)
+                var color = Color.GRAY
+                if (i == n) color = Color.parseColor("#1E90FF")
+                tabs[i].setTextColor(color)
             }
         }
         for (i in 0..2) tabs[i].setOnClickListener { mostrar(i) }
@@ -458,5 +460,4 @@ class PingService : VpnService() {
         })
         paginas[2].addView(barraTam)
 
-        val chkPos = check("Bloquear posición")
-        chkPos.setOnCheckedChangeListener { _, v
+        val chk
