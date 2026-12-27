@@ -233,7 +233,7 @@ class PingService : VpnService() {
                 Thread { establecer(false) }.start()
     }
 
-    fun establecer(bloquear: Boolean) {
+        @Synchronized fun establecer(bloquear: Boolean) {
         try { tun?.close() } catch (e: Exception) { }
         tun = null
         try {
