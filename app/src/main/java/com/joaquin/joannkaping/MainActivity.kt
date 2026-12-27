@@ -42,6 +42,7 @@ class PingService : Service() {
     lateinit var btnBloqueo: Button
     var seg = 2
     var bloqueando = false
+    val handler = Handler(Looper.getMainLooper())
 
     fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     fun fondo(color: String, radio: Int) = GradientDrawable().apply {
@@ -71,17 +72,28 @@ class PingService : Service() {
         burbuja = texto("▶", 22f, Color.WHITE)
         burbuja.gravity = Gravity.CENTER
         burbuja.background = fondo("#1A1A1A", 28)
-        var dx = 0f; var dy = 0f; var ix = 0; var iy = 0; var movio = false
+        var dx = 0f; var dy = 0f; var ix = 0; var iy = 0
+        var movio = false; var abrio = false
+        val abrirLargo = Runnable { abrio = true; abrirPanel() }
         burbuja.setOnTouchListener { v, e ->
             when (e.action) {
-                MotionEvent.ACTION_DOWN -> { dx = e.rawX; dy = e.rawY; ix = p.x; iy = p.y; movio = false }
+                MotionEvent.ACTION_DOWN -> {
+                    dx = e.rawX; dy = e.rawY; ix = p.x; iy = p.y
+                    movio = false; abrio = false
+                    handler.postDelayed(abrirLargo, 500)
+                }
                 MotionEvent.ACTION_MOVE -> {
                     val mx = (e.rawX - dx).toInt(); val my = (e.rawY - dy).toInt()
-                    if (Math.abs(mx) > 10 || Math.abs(my) > 10) movio = true
+                    if (Math.abs(mx) > 10 || Math.abs(my) > 10) {
+                        movio = true; handler.removeCallbacks(abrirLargo)
+                    }
                     p.x = ix + mx; p.y = iy + my
                     wm.updateViewLayout(burbuja, p)
                 }
-                MotionEvent.ACTION_UP -> if (!movio) abrirPanel()
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(abrirLargo)
+                    if (!movio && !abrio) bloquear()
+                }
             }
             true
         }
@@ -129,7 +141,7 @@ class PingService : Service() {
         btnBloqueo.text = "▶  BLOQUEAR 2s"
         btnBloqueo.setTextColor(Color.WHITE)
         btnBloqueo.background = fondo("#1E90FF", 24)
-        btnBloqueo.setOnClickListener { bloquear() }
+        btnBloqueo.setOnClickListener { cerrarPanel(); bloquear() }
         panel.addView(btnBloqueo)
     }
 
@@ -143,17 +155,27 @@ class PingService : Service() {
     fun bloquear() {
         if (bloqueando) return
         bloqueando = true
-        burbuja.text = "■"
-        btnBloqueo.text = "Bloqueado... ${seg}s"
-        Toast.makeText(this, "Bloqueo de ${seg}s (prueba)", Toast.LENGTH_SHORT).show()
-        Handler(Looper.getMainLooper()).postDelayed({
-            bloqueando = false
-            burbuja.text = "▶"
-            btnBloqueo.text = "▶  BLOQUEAR ${seg}s"
-        }, seg * 1000L)
+        var quedan = seg
+        burbuja.background = fondo("#B00020", 28)
+        burbuja.text = "$quedan"
+        val cuenta = object : Runnable {
+            override fun run() {
+                quedan--
+                if (quedan > 0) {
+                    burbuja.text = "$quedan"
+                    handler.postDelayed(this, 1000)
+                } else {
+                    bloqueando = false
+                    burbuja.text = "▶"
+                    burbuja.background = fondo("#1A1A1A", 28)
+                }
+            }
+        }
+        handler.postDelayed(cuenta, 1000)
     }
 
     fun abrirPanel() {
+        if (bloqueando) return
         wm.removeView(burbuja)
         p.width = dp(300); p.height = -2
         wm.addView(panel, p)
@@ -182,6 +204,7 @@ class PingService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        handler.removeCallbacksAndMessages(null)
         try { wm.removeView(burbuja) } catch (e: Exception) {}
         try { wm.removeView(panel) } catch (e: Exception) {}
     }
