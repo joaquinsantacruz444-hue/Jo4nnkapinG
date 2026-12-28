@@ -236,8 +236,7 @@ class MainActivity : Activity() {
             .apply { setPadding(0, dp(24), 0, dp(24)) })
         setContentView(raiz)
     }
-
-    fun apps() {
+ fun apps() {
         val (raiz, col) = pantalla("←  Apps de destino")
         raiz.getChildAt(0).setOnClickListener { inicio() }
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -324,4 +323,110 @@ class MainActivity : Activity() {
     }
     fun campo(cuerpo: LinearLayout, dir: String, clave: String, pista: String): EditText {
         val et = EditText(this); et.hint = pista; et.setTextColor(Color.WHITE); et.setHintTextColor(Color.GRAY)
-        et.setText(prefs.getString("esc_${dir}_$clave", "") ?: ""); cuerp
+        et.setText(prefs.getString("esc_${dir}_$clave", "") ?: ""); cuerpo.addView(et); return et
+    }
+
+    fun crear(dir: String = "subida") {
+        val (raiz, col) = pantalla("←  Añadir Escena")
+        raiz.getChildAt(0).setOnClickListener { impairs() }
+        col.addView(tx("Nombre *", 16f).apply { setPadding(0, dp(16), 0, dp(6)) })
+        val etNombre = EditText(this); etNombre.hint = "Red 3G, red muy mala..."
+        etNombre.setTextColor(Color.WHITE); etNombre.setHintTextColor(Color.GRAY)
+        etNombre.setText(prefs.getString("escena_nombre", "") ?: ""); col.addView(etNombre)
+        col.addView(tx("Descripción", 16f).apply { setPadding(0, dp(14), 0, dp(6)) })
+        val etDesc = EditText(this); etDesc.setTextColor(Color.WHITE)
+        etDesc.setText(prefs.getString("escena_desc", "") ?: ""); col.addView(etDesc)
+        val filaDir = LinearLayout(this); filaDir.setPadding(0, dp(18), 0, dp(4))
+        for ((d, t) in listOf("subida" to "Subida", "bajada" to "Bajada")) {
+            val b = tx("  $t  ", 17f)
+            b.background = fondoDe(if (d == dir) "#00C853" else "#2A2A2A", 12, resources.displayMetrics.density)
+            b.setPadding(dp(16), dp(9), dp(16), dp(9)); b.setOnClickListener { crear(d) }; filaDir.addView(b)
+        }
+        col.addView(filaDir)
+        col.addView(tx("Parámetros", 20f).apply { setPadding(0, dp(16), 0, 0) })
+        val secciones = listOf(
+            "🕐  Retardo de red" to listOf(
+                arrayOf("ret_base", "Retardo base", "2000", "ms"), arrayOf("ret_var", "Variación", "1000", "ms"),
+                arrayOf("ret_pico_prob", "Probabilidad de pico", "100", "%"), arrayOf("ret_pico_dur", "Duración del pico", "5000", "ms")),
+            "✕  Pérdida de paquetes" to listOf(
+                arrayOf("per_aleatoria", "Pérdida aleatoria", "100", "%"), arrayOf("per_consecutiva", "Pérdida consecutiva", "100", "%"),
+                arrayOf("per_duracion", "Duración", "5000", "ms"), arrayOf("per_paso", "Paso de paquetes", "100", "")),
+            "⏸  Pausas de conexión" to listOf(
+                arrayOf("pau_prob", "Probabilidad de pausa", "100", "%"), arrayOf("pau_duracion", "Duración de la pausa", "5000", "ms")),
+            "◐  Velocidad y cola" to listOf(
+                arrayOf("vel_limite", "Límite de velocidad", "10000", "kbps"), arrayOf("vel_cola", "Retardo en cola", "2000", "ms"),
+                arrayOf("vel_congestion", "Pérdida por congestión", "100", "%")),
+            "⇅  Reordenación y duplicación" to listOf(
+                arrayOf("reo_prob", "Probabilidad de reordenación", "100", "%"), arrayOf("reo_ventana", "Ventana", "50", ""),
+                arrayOf("reo_duplicacion", "Duplicación", "100", "%")),
+            "◷  Ciclo actividad / descanso" to listOf(
+                arrayOf("ciclo_activo", "Actividad", "60", "s"), arrayOf("ciclo_descanso", "Descanso", "60", "s"))
+        )
+        for ((titulo, campos) in secciones) {
+            val s = seccion(col, titulo)
+            for (c in campos) deslizador(s, dir, c[0], c[1], c[2].toInt(), c[3])
+        }
+        var s = seccion(col, "▦  Retención"); interruptor(s, dir, "retener_udp", "Retener paquetes UDP")
+        s = seccion(col, "▤  Búfer"); chips(s, dir, "bufer", listOf("Pequeña", "Estándar", "Grande"))
+        col.addView(tx("Aplicar a", 20f).apply { setPadding(0, dp(20), 0, 0) })
+        s = seccion(col, "🛡  Protocolo")
+        s.addView(tx("Si no seleccionas ninguno, se aplica a todos.", 15f, Color.GRAY).apply { setPadding(0, dp(10), 0, 0) })
+        chips(s, dir, "protocolo", listOf("TCP", "UDP", "ICMP"))
+        s = seccion(col, "▦  Dirección del servidor")
+        val etIp = campo(s, dir, "ip", "Dirección IP o rango, ej. 198.51.100.0/24")
+        s = seccion(col, "⚙  Puerto")
+        val etPuerto = campo(s, dir, "puerto", "Puerto o rango, ej. 7000-8000")
+        s = seccion(col, "▣  Tamaño (bytes)")
+        deslizador(s, dir, "tam_min", "Mín.", 1500, "B"); deslizador(s, dir, "tam_max", "Máx.", 1500, "B")
+        s = seccion(col, "⧉  Modo de coincidencia")
+        interruptor(s, dir, "modo_excepto", "Aplicar a todo excepto lo que coincida")
+        val btn = Button(this); btn.text = "Guardar"; btn.textSize = 18f; btn.setTextColor(Color.WHITE)
+        btn.background = fondoDe("#00C853", 14, resources.displayMetrics.density)
+        btn.layoutParams = LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(10) }
+        btn.setOnClickListener {
+            val nombre = etNombre.text.toString().trim()
+            if (nombre.isEmpty()) { Toast.makeText(this, "Ponle un nombre", Toast.LENGTH_LONG).show(); return@setOnClickListener }
+            prefs.edit().putString("escena_nombre", nombre).putString("escena_desc", etDesc.text.toString())
+                .putString("escena_activa", nombre).putString("esc_${dir}_ip", etIp.text.toString())
+                .putString("esc_${dir}_puerto", etPuerto.text.toString()).apply()
+            Toast.makeText(this, "Escena guardada: $nombre", Toast.LENGTH_SHORT).show(); impairs()
+        }
+        raiz.addView(btn); setContentView(raiz)
+    }
+
+    fun ajustes() {
+        val (raiz, col) = pantalla("Ajustes"); val card = tarjeta()
+        card.addView(tx("Botón flotante", 17f))
+        card.addView(tx("Tamaño y posición se ajustan dejando presionada la burbuja.", 15f, Color.GRAY).apply { setPadding(0, dp(8), 0, 0) })
+        col.addView(card); raiz.addView(barra(2)); setContentView(raiz)
+    }
+    fun barra(activa: Int): LinearLayout {
+        val fila = LinearLayout(this); fila.setPadding(0, dp(10), 0, dp(6))
+        val nombres = listOf("⌂\nInicio", "▦\nImpairs", "⚙\nAjustes")
+        for (i in 0..2) {
+            var color = Color.GRAY; if (i == activa) color = Color.WHITE
+            val t = tx(nombres[i], 15f, color); t.gravity = Gravity.CENTER
+            t.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            t.setOnClickListener { when (i) { 0 -> inicio(); 1 -> impairs(); else -> ajustes() } }
+            fila.addView(t)
+        }
+        return fila
+    }
+    fun iniciar() {
+        if (sel().isEmpty()) { Toast.makeText(this, "Elige al menos una app", Toast.LENGTH_LONG).show(); apps(); return }
+        if (!Settings.canDrawOverlays(this)) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        } else {
+            val vpn = VpnService.prepare(this)
+            if (vpn != null) startActivityForResult(vpn, 1) else flotar()
+        }
+    }
+    fun flotar() {
+        stopService(Intent(this, PingService::class.java)); startService(Intent(this, PingService::class.java))
+        Toast.makeText(this, "VPN conectada", Toast.LENGTH_SHORT).show()
+    }
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req == 1 && res == RESULT_OK) flotar()
+    }
+}
