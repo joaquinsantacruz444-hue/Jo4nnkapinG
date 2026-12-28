@@ -105,6 +105,9 @@ class PingService : VpnService() {
         perdidaImpair = buscarValor(
             listOf("perdida", "pérdida", "loss", "per_aleatoria", "perdida_aleatoria"))
             .coerceIn(0L, 100L)
+        if (retardoImpair == 0L && perdidaImpair == 0L) {
+            retardoImpair = 1000L
+        }
     }
 
     private fun impairActivo() = System.currentTimeMillis() < impairUntil
