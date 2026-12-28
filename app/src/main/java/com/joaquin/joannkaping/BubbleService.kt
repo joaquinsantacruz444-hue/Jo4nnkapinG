@@ -18,6 +18,7 @@ class BubbleService : Service() {
 
     inner class BubbleItem(
         val id: Int, val view: TextView, val params: WindowManager.LayoutParams,
+        var escena: String = when (id) { 1 -> "__bajada"; 2 -> "__subida"; else -> "__ambos" },
         var durationMs: Long = 2000L, var ejecutarHastaDetener: Boolean = false,
         var bloqueado: Boolean = false, var pausadoFijo: Boolean = false,
         var finConteo: Long = 0L, var girando: Boolean = false, var countRunnable: Runnable? = null
@@ -95,8 +96,7 @@ class BubbleService : Service() {
             tg.startTone(tono, 180); handler.postDelayed({ tg.release() }, 300)
         } catch (e: Exception) {}
     }
-
-    override fun onCreate() {
+        override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         crearBolita(1)
@@ -117,7 +117,10 @@ class BubbleService : Service() {
         val params = WindowManager.LayoutParams(tamPx, tamPx, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START; x = 50 + offset; y = 300 + offset
         }
-        val item = BubbleItem(id, view, params); mostrarPlay(item)
+        val escenaGuardada = prefs.getString("escena_bolita_$id", when (id) { 1 -> "__bajada"; 2 -> "__subida"; else -> "__ambos" })!!
+        val item = BubbleItem(id, view, params, escena = escenaGuardada)
+        mostrarPlay(item)
+
         var dx = 0; var dy = 0; var tx = 0f; var ty = 0f; var downAt = 0L
         view.setOnTouchListener { _, e ->
             when (e.action) {
@@ -137,17 +140,23 @@ class BubbleService : Service() {
         if (bubbles.isEmpty()) stopSelf()
     }
 
-    private fun enviarPausa(ms: Long) { startService(Intent(this, PingService::class.java).setAction("PAUSE").putExtra("duration", ms)) }
+    private fun enviarPausa(item: BubbleItem, ms: Long) {
+        prefs.edit().putString("escena_activa", item.escena).commit()
+        startService(Intent(this, PingService::class.java)
+            .setAction("PAUSE")
+            .putExtra("duration", ms)
+            .putExtra("escena", item.escena))
+    }
 
     private fun ejecutar(item: BubbleItem) {
         if (item.ejecutarHastaDetener) {
-            item.pausadoFijo = !item.pausadoFijo; enviarPausa(if (item.pausadoFijo) 86400000L else 0L)
+            item.pausadoFijo = !item.pausadoFijo; enviarPausa(item, if (item.pausadoFijo) 86400000L else 0L)
             if (item.pausadoFijo) { sonido(); mostrarPausa(item) } else mostrarPlay(item); return
         }
         if (System.currentTimeMillis() < item.finConteo) {
-            item.finConteo = 0L; item.countRunnable?.let { handler.removeCallbacks(it) }; enviarPausa(0L); mostrarPlay(item); return
+            item.finConteo = 0L; item.countRunnable?.let { handler.removeCallbacks(it) }; enviarPausa(item, 0L); mostrarPlay(item); return
         }
-        sonido(); enviarPausa(item.durationMs); item.finConteo = System.currentTimeMillis() + item.durationMs
+        sonido(); enviarPausa(item, item.durationMs); item.finConteo = System.currentTimeMillis() + item.durationMs
         val fin = item.finConteo; item.countRunnable?.let { handler.removeCallbacks(it) }
         val runnable = object : Runnable {
             override fun run() {
@@ -181,13 +190,18 @@ class BubbleService : Service() {
         var mostrarTodo = true
         fun refrescarLista() {
             listaImpair.removeAllViews()
-            var activa = prefs.getString("escena_activa", "") ?: ""; if (activa.isEmpty()) activa = "__bajada"
+            val activa = item.escena
             val nombre = prefs.getString("escena_nombre", "") ?: ""
             fun opcion(clave: String, titulo: String, desc: String, fuente: String) {
                 val t = titulo + if (activa == clave) "  ✓" else ""
                 listaImpair.addView(texto("$t\n$desc\n☁ $fuente", 17f, if (activa == clave) "#2196F3" else "#FFFFFF").apply {
                     background = fondo("#222222", 30f); setPadding(30, 25, 30, 25); layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = 20 }; isClickable = true
-                    setOnClickListener { prefs.edit().putString("escena_activa", clave).commit(); Toast.makeText(this@BubbleService, "Seleccionado: $titulo", Toast.LENGTH_SHORT).show(); refrescarLista() }
+                    setOnClickListener {
+                        item.escena = clave
+                        prefs.edit().putString("escena_bolita_${item.id}", clave).putString("escena_activa", clave).commit()
+                        Toast.makeText(this@BubbleService, "Bolita #${item.id}: $titulo", Toast.LENGTH_SHORT).show()
+                        refrescarLista()
+                    }
                 })
             }
             if (mostrarTodo) { opcion("__subida", "Bloqueo subida", "Congela solo tu subida...", "Joannka Ping"); opcion("__bajada", "Bloqueo bajada", "Congela solo tu bajada...", "Joannka Ping"); opcion("__ambos", "Bloqueo ambos", "Congela subida y bajada...", "Joannka Ping") }
@@ -196,7 +210,7 @@ class BubbleService : Service() {
         val btnTodo = Button(this).apply { text = "Todo" }; val btnCreados = Button(this).apply { text = "Creados por ti" }
         fun pintarLista(todo: Boolean) { mostrarTodo = todo; btnTodo.setBackgroundColor(Color.parseColor(if (todo) "#2196F3" else "#333333")); btnCreados.setBackgroundColor(Color.parseColor(if (todo) "#333333" else "#2196F3")); btnTodo.setTextColor(Color.WHITE); btnCreados.setTextColor(Color.WHITE); refrescarLista() }
         btnTodo.setOnClickListener { pintarLista(true) }; btnCreados.setOnClickListener { pintarLista(false) }; pintarLista(true)
-        vistaPrincipal.apply { addView(checkEjecutar); addView(filaDetener); addView(slider); addView(texto("Lista de Impair", 18f)); addView(fila().apply { addView(btnTodo); addView(btnCreados) }); addView(listaImpair) }
+        vistaPrincipal.apply { addView(checkEjecutar); addView(filaDetener); addView(slider); addView(texto("Acción de Bolita #${item.id}", 18f)); addView(fila().apply { addView(btnTodo); addView(btnCreados) }); addView(listaImpair) }
 
         val tamActual = (item.params.width / resources.displayMetrics.density).toInt()
         val labelDp = texto("$tamActual dp", 16f, "#AAAAAA")
