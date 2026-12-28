@@ -94,6 +94,11 @@ class BubbleService : Service() {
         for ((clave, valor) in prefs.all) {
             dump.append(clave).append("=").append(valor.toString()).append("\n")
         }
+        Toast.makeText(
+            this,
+            "Activando: escena='${prefs.getString("escena_activa", "")}'",
+            Toast.LENGTH_LONG
+        ).show()
         startService(Intent(this, PingService::class.java)
             .setAction("PAUSE")
             .putExtra("duration", ms)
