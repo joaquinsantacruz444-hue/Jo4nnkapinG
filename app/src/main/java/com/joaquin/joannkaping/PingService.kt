@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.widget.Toast
-import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.DatagramPacket
@@ -28,7 +27,6 @@ class PingService : VpnService() {
     private val candadoSalida = Any()
     private val udpSesiones = ConcurrentHashMap<String, DatagramSocket>()
     private val tcpSesiones = ConcurrentHashMap<String, TcpSesion>()
-
     @Volatile private var retardoImpair = 0L
     @Volatile private var perdidaImpair = 0L
 
@@ -60,58 +58,7 @@ class PingService : VpnService() {
         return mayor
     }
 
-    private fun buscarValor(palabras: List<String>): Long {
-        var mayor = 0L
-        try {
-            val carpeta = File(applicationInfo.dataDir, "shared_prefs")
-            val nombres = carpeta.listFiles()
-                ?.map { it.name.removeSuffix(".xml") } ?: listOf("joannka")
-            for (nombre in nombres) {
-                val prefs = getSharedPreferences(nombre, MODE_PRIVATE)
-                for ((clave, valor) in prefs.all) {
-                    val k = clave.lowercase()
-                    val numero: Long? = when (valor) {
-                        is Int -> valor.toLong()
-                        is Long -> valor
-                        is Float -> valor.toLong()
-                        is String -> valor.toLongOrNull()
-                        else -> null
-                    }
-                    if (numero != null && numero in 1..60000 &&
-                        palabras.any { k.contains(it) } && numero > mayor) mayor = numero
-                    if (valor is String && valor.length > 10) {
-                        val n = numeroEnTexto(valor, palabras)
-                        if (n > mayor) mayor = n
-                    }
-                }
-            }
-        } catch (e: Exception) {}
-        try {
-            filesDir.walkTopDown().maxDepth(3)
-                .filter { it.isFile && it.length() in 1..500000 }
-                .forEach { archivo ->
-                    try {
-                        val n = numeroEnTexto(archivo.readText(), palabras)
-                        if (n > mayor) mayor = n
-                    } catch (e: Exception) {}
-                }
-        } catch (e: Exception) {}
-        return mayor
-    }
-
-    private fun leerImpair() {
-        retardoImpair = buscarValor(
-            listOf("retardo", "delay", "latencia", "latency", "ret_base", "retbase"))
-        perdidaImpair = buscarValor(
-            listOf("perdida", "pérdida", "loss", "per_aleatoria", "perdida_aleatoria"))
-            .coerceIn(0L, 100L)
-        if (retardoImpair == 0L && perdidaImpair == 0L) {
-            retardoImpair = 1000L
-        }
-    }
-
     private fun impairActivo() = System.currentTimeMillis() < impairUntil
-
     private fun sePierde(): Boolean =
         impairActivo() && perdidaImpair > 0 && Random.nextInt(100) < perdidaImpair
 
@@ -132,20 +79,30 @@ class PingService : VpnService() {
                     pauseUntil = 0L; impairUntil = 0L
                     return START_STICKY
                 }
-                leerImpair()
-                Handler(Looper.getMainLooper()).post {
-                    Toast.makeText(
-                        this,
-                        "Impair: retardo=$retardoImpair perdida=$perdidaImpair tiempo=$ms",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-                if (retardoImpair > 0 || perdidaImpair > 0) {
-                    impairUntil = System.currentTimeMillis() + ms
-                    pauseUntil = 0L
-                } else {
+                val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
+                val escena = intent.getStringExtra("escena_activa")
+                    ?: prefs.getString("escena_activa", "") ?: ""
+                val texto = (intent.getStringExtra("escena_desc") ?: "") + "\n" +
+                    (intent.getStringExtra("prefs_dump") ?: "")
+                if (escena.isEmpty()) {
+                    // Bloqueo total seleccionado
                     pauseUntil = System.currentTimeMillis() + ms
                     impairUntil = 0L
+                } else {
+                    // Impair personalizado seleccionado
+                    retardoImpair = numeroEnTexto(texto,
+                        listOf("retardo", "delay", "latencia", "latency", "ret_base", "retbase"))
+                    perdidaImpair = numeroEnTexto(texto,
+                        listOf("perdida", "pérdida", "loss", "per_aleatoria", "perdida_aleatoria"))
+                        .coerceIn(0L, 100L)
+                    if (retardoImpair == 0L && perdidaImpair == 0L) retardoImpair = 1000L
+                    impairUntil = System.currentTimeMillis() + ms
+                    pauseUntil = 0L
+                    Handler(Looper.getMainLooper()).post {
+                        Toast.makeText(this,
+                            "$escena: retardo=$retardoImpair perdida=$perdidaImpair",
+                            Toast.LENGTH_LONG).show()
+                    }
                 }
                 return START_STICKY
             }
@@ -202,8 +159,7 @@ class PingService : VpnService() {
         if (p[ihl].toInt() != 8) return
         val srcIp = p.copyOfRange(12, 16); val dstIp = p.copyOfRange(16, 20)
         val icmp = p.copyOfRange(ihl, fin)
-        icmp[0] = 0
-        icmp[2] = 0; icmp[3] = 0
+        icmp[0] = 0; icmp[2] = 0; icmp[3] = 0
         val cs = checksum(icmp, 0, icmp.size)
         icmp[2] = (cs shr 8).toByte(); icmp[3] = cs.toByte()
         val retraso = retrasoTotal()
@@ -268,9 +224,7 @@ class PingService : VpnService() {
         val clave = "$srcPort-${ipStr(dstIp)}-$dstPort"
         val syn = flags and 0x02 != 0; val ackF = flags and 0x10 != 0
         val finF = flags and 0x01 != 0; val rstF = flags and 0x04 != 0
-
         if (rstF) { tcpSesiones.remove(clave)?.let { try { it.socket.close() } catch (e: Exception) {} }; return }
-
         if (syn && !ackF) {
             var sesion = tcpSesiones[clave]
             if (sesion == null) {
@@ -317,7 +271,6 @@ class PingService : VpnService() {
             }
             return
         }
-
         val sesion = tcpSesiones[clave] ?: return
         if (datos.isNotEmpty()) {
             synchronized(sesion) {
