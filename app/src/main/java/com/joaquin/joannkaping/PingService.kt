@@ -2,7 +2,10 @@ package com.joaquin.joannkaping
 
 import android.content.Intent
 import android.net.VpnService
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.widget.Toast
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -127,12 +130,17 @@ class PingService : VpnService() {
                     return START_STICKY
                 }
                 leerImpair()
+                Handler(Looper.getMainLooper()).post {
+                    Toast.makeText(
+                        this,
+                        "Impair: retardo=$retardoImpair perdida=$perdidaImpair tiempo=$ms",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
                 if (retardoImpair > 0 || perdidaImpair > 0) {
-                    // Hay Impair: solo se siente durante el conteo, sin bloqueo total
                     impairUntil = System.currentTimeMillis() + ms
                     pauseUntil = 0L
                 } else {
-                    // Sin Impair: bloqueo total de siempre
                     pauseUntil = System.currentTimeMillis() + ms
                     impairUntil = 0L
                 }
