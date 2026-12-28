@@ -22,7 +22,8 @@ import kotlin.random.Random
 class PingService : VpnService() {
     private var vpnInterface: ParcelFileDescriptor? = null
     private val running = AtomicBoolean(false)
-    @Volatile private var pauseUntil = 0L
+    @Volatile private var pausaSubidaHasta = 0L
+    @Volatile private var pausaBajadaHasta = 0L
     @Volatile private var impairUntil = 0L
     private var salida: FileOutputStream? = null
     private val candadoSalida = Any()
@@ -78,12 +79,16 @@ class PingService : VpnService() {
     private fun sePierdeBajada(): Boolean =
         impairActivo() && perdidaBajada > 0 && Random.nextInt(100) < perdidaBajada
 
-    private fun retrasoSubida(): Long =
-        if (impairActivo()) retardoSubida else 0L
+    private fun retrasoSubida(): Long {
+        val falta = pausaSubidaHasta - System.currentTimeMillis()
+        val dePausa = if (falta > 0) falta else 0L
+        val deImpair = if (impairActivo()) retardoSubida else 0L
+        return dePausa + deImpair
+    }
 
     private fun retrasoBajada(): Long {
-        val faltaPausa = pauseUntil - System.currentTimeMillis()
-        val dePausa = if (faltaPausa > 0) faltaPausa else 0L
+        val falta = pausaBajadaHasta - System.currentTimeMillis()
+        val dePausa = if (falta > 0) falta else 0L
         val deImpair = if (impairActivo()) retardoBajada else 0L
         return dePausa + deImpair
     }
@@ -95,25 +100,35 @@ class PingService : VpnService() {
                 val ms = intent.getLongExtra("duration", 0L)
                 if (!running.get()) thread { establecer() }
                 if (ms <= 0L) {
-                    pauseUntil = 0L; impairUntil = 0L
+                    pausaSubidaHasta = 0L; pausaBajadaHasta = 0L; impairUntil = 0L
                     return START_STICKY
                 }
                 val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
-                val escena = prefs.getString("escena_activa", "") ?: ""
-                if (escena.isEmpty()) {
-                    pauseUntil = System.currentTimeMillis() + ms
-                    impairUntil = 0L
-                } else {
-                    retardoSubida = prefs.getInt("esc_subida_ret_base", 0).toLong()
-                    retardoBajada = prefs.getInt("esc_bajada_ret_base", 0).toLong()
-                    perdidaSubida = prefs.getInt("esc_subida_per_aleatoria", 0).toLong()
-                    perdidaBajada = prefs.getInt("esc_bajada_per_aleatoria", 0).toLong()
-                    impairUntil = System.currentTimeMillis() + ms
-                    pauseUntil = 0L
-                    Handler(Looper.getMainLooper()).post {
-                        Toast.makeText(this,
-                            "$escena subida:${retardoSubida}ms/${perdidaSubida}% bajada:${retardoBajada}ms/${perdidaBajada}%",
-                            Toast.LENGTH_LONG).show()
+                var escena = prefs.getString("escena_activa", "") ?: ""
+                if (escena.isEmpty()) escena = "__bajada"
+                val fin = System.currentTimeMillis() + ms
+                when (escena) {
+                    "__subida" -> {
+                        pausaSubidaHasta = fin; pausaBajadaHasta = 0L; impairUntil = 0L
+                    }
+                    "__bajada" -> {
+                        pausaBajadaHasta = fin; pausaSubidaHasta = 0L; impairUntil = 0L
+                    }
+                    "__ambos" -> {
+                        pausaSubidaHasta = fin; pausaBajadaHasta = fin; impairUntil = 0L
+                    }
+                    else -> {
+                        retardoSubida = prefs.getInt("esc_subida_ret_base", 0).toLong()
+                        retardoBajada = prefs.getInt("esc_bajada_ret_base", 0).toLong()
+                        perdidaSubida = prefs.getInt("esc_subida_per_aleatoria", 0).toLong()
+                        perdidaBajada = prefs.getInt("esc_bajada_per_aleatoria", 0).toLong()
+                        impairUntil = fin
+                        pausaSubidaHasta = 0L; pausaBajadaHasta = 0L
+                        Handler(Looper.getMainLooper()).post {
+                            Toast.makeText(this,
+                                "$escena subida:${retardoSubida}ms/${perdidaSubida}% bajada:${retardoBajada}ms/${perdidaBajada}%",
+                                Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
                 return START_STICKY
@@ -384,7 +399,7 @@ class PingService : VpnService() {
     }
 
     private fun stopVpn() {
-        running.set(false); pauseUntil = 0L; impairUntil = 0L
+        running.set(false); pausaSubidaHasta = 0L; pausaBajadaHasta = 0L; impairUntil = 0L
         colaSubida.limpiar(); colaBajada.limpiar()
         for (s in udpSesiones.values) try { s.close() } catch (e: Exception) {}
         for (s in tcpSesiones.values) try { s.socket.close() } catch (e: Exception) {}
