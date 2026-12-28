@@ -28,10 +28,11 @@ class PingService : VpnService() {
     private val candadoSalida = Any()
     private val udpSesiones = ConcurrentHashMap<String, DatagramSocket>()
     private val tcpSesiones = ConcurrentHashMap<String, TcpSesion>()
-    @Volatile private var retardoImpair = 0L
-    @Volatile private var perdidaImpair = 0L
+    @Volatile private var retardoSubida = 0L
+    @Volatile private var retardoBajada = 0L
+    @Volatile private var perdidaSubida = 0L
+    @Volatile private var perdidaBajada = 0L
 
-    // Cola ordenada: los paquetes salen en el orden exacto en que entraron
     private class ColaOrdenada {
         private val cola = LinkedBlockingQueue<Pair<Long, () -> Unit>>()
         @Volatile private var activa = false
@@ -71,29 +72,19 @@ class PingService : VpnService() {
         val pendientes = mutableListOf<ByteArray>()
     }
 
-    private fun numeroEnTexto(textoOriginal: String, palabras: List<String>): Long {
-        val texto = textoOriginal.lowercase()
-        var mayor = 0L
-        for (palabra in palabras) {
-            var i = texto.indexOf(palabra)
-            while (i >= 0) {
-                val resto = texto.substring(i + palabra.length).take(40)
-                val n = Regex("\\d+").find(resto)?.value?.toLongOrNull()
-                if (n != null && n in 1..60000 && n > mayor) mayor = n
-                i = texto.indexOf(palabra, i + 1)
-            }
-        }
-        return mayor
-    }
-
     private fun impairActivo() = System.currentTimeMillis() < impairUntil
-    private fun sePierde(): Boolean =
-        impairActivo() && perdidaImpair > 0 && Random.nextInt(100) < perdidaImpair
+    private fun sePierdeSubida(): Boolean =
+        impairActivo() && perdidaSubida > 0 && Random.nextInt(100) < perdidaSubida
+    private fun sePierdeBajada(): Boolean =
+        impairActivo() && perdidaBajada > 0 && Random.nextInt(100) < perdidaBajada
 
-    private fun retrasoTotal(): Long {
+    private fun retrasoSubida(): Long =
+        if (impairActivo()) retardoSubida else 0L
+
+    private fun retrasoBajada(): Long {
         val faltaPausa = pauseUntil - System.currentTimeMillis()
         val dePausa = if (faltaPausa > 0) faltaPausa else 0L
-        val deImpair = if (impairActivo()) retardoImpair else 0L
+        val deImpair = if (impairActivo()) retardoBajada else 0L
         return dePausa + deImpair
     }
 
@@ -108,25 +99,20 @@ class PingService : VpnService() {
                     return START_STICKY
                 }
                 val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
-                val escena = intent.getStringExtra("escena_activa")
-                    ?: prefs.getString("escena_activa", "") ?: ""
-                val texto = (intent.getStringExtra("escena_desc") ?: "") + "\n" +
-                    (intent.getStringExtra("prefs_dump") ?: "")
+                val escena = prefs.getString("escena_activa", "") ?: ""
                 if (escena.isEmpty()) {
                     pauseUntil = System.currentTimeMillis() + ms
                     impairUntil = 0L
                 } else {
-                    retardoImpair = numeroEnTexto(texto,
-                        listOf("retardo", "delay", "latencia", "latency", "ret_base", "retbase"))
-                    perdidaImpair = numeroEnTexto(texto,
-                        listOf("perdida", "pérdida", "loss", "per_aleatoria", "perdida_aleatoria"))
-                        .coerceIn(0L, 100L)
-                    if (retardoImpair == 0L && perdidaImpair == 0L) retardoImpair = 1000L
+                    retardoSubida = prefs.getInt("esc_subida_ret_base", 0).toLong()
+                    retardoBajada = prefs.getInt("esc_bajada_ret_base", 0).toLong()
+                    perdidaSubida = prefs.getInt("esc_subida_per_aleatoria", 0).toLong()
+                    perdidaBajada = prefs.getInt("esc_bajada_per_aleatoria", 0).toLong()
                     impairUntil = System.currentTimeMillis() + ms
                     pauseUntil = 0L
                     Handler(Looper.getMainLooper()).post {
                         Toast.makeText(this,
-                            "$escena: retardo=$retardoImpair perdida=$perdidaImpair",
+                            "$escena subida:${retardoSubida}ms/${perdidaSubida}% bajada:${retardoBajada}ms/${perdidaBajada}%",
                             Toast.LENGTH_LONG).show()
                     }
                 }
@@ -188,7 +174,7 @@ class PingService : VpnService() {
         icmp[0] = 0; icmp[2] = 0; icmp[3] = 0
         val cs = checksum(icmp, 0, icmp.size)
         icmp[2] = (cs shr 8).toByte(); icmp[3] = cs.toByte()
-        val retraso = retrasoTotal()
+        val retraso = retrasoBajada()
         if (retraso > 0) colaBajada.encolar(retraso) {
             escribir(armarIp(dstIp, srcIp, 1, icmp))
         } else escribir(armarIp(dstIp, srcIp, 1, icmp))
@@ -217,8 +203,8 @@ class PingService : VpnService() {
                     try {
                         val resp = DatagramPacket(buf, buf.size); s.receive(resp)
                         val respuesta = buf.copyOf(resp.length)
-                        if (srcPort != 53 && sePierde()) continue
-                        val retraso = if (srcPort == 53) 0L else retrasoTotal()
+                        if (srcPort != 53 && sePierdeBajada()) continue
+                        val retraso = if (srcPort == 53) 0L else retrasoBajada()
                         if (retraso > 0) colaBajada.encolar(retraso) {
                             escribir(armarUdp(dstIp, srcIp, dstPort, srcPort, respuesta))
                         } else escribir(armarUdp(dstIp, srcIp, dstPort, srcPort, respuesta))
@@ -226,13 +212,13 @@ class PingService : VpnService() {
                 }
             }
         }
-        if (dstPort != 53 && sePierde()) return
+        if (dstPort != 53 && sePierdeSubida()) return
         val s = socket
         val enviar = {
             try { s.send(DatagramPacket(datos, datos.size, InetAddress.getByAddress(dstIp), dstPort)) }
             catch (e: Exception) {}
         }
-        val retraso = if (dstPort == 53) 0L else retrasoTotal()
+        val retraso = if (dstPort == 53) 0L else retrasoSubida()
         if (retraso > 0) colaSubida.encolar(retraso) { enviar() } else enviar()
     }
 
@@ -273,7 +259,7 @@ class PingService : VpnService() {
                             val n = entrada.read(buf)
                             if (n < 0) break
                             val pedazo = buf.copyOf(n)
-                            val retraso = retrasoTotal()
+                            val retraso = retrasoBajada()
                             if (retraso > 0) {
                                 val seqActual = s.serverNext
                                 colaBajada.encolar(retraso) {
@@ -319,7 +305,7 @@ class PingService : VpnService() {
                 } catch (e: Exception) {}
                 enviarTcp(sesion, 0x10, ByteArray(0))
             }
-            val retraso = retrasoTotal()
+            val retraso = retrasoSubida()
             if (retraso > 0) colaSubida.encolar(retraso) { escribirDatos() } else escribirDatos()
         }
         if (finF) {
