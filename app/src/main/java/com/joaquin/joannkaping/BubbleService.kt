@@ -15,6 +15,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -49,8 +50,10 @@ class BubbleService : Service() {
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
         bubble = TextView(this).apply {
             text = "🚀"; textSize = 24f; gravity = Gravity.CENTER
+            alpha = prefs.getInt("bubble_alpha", 100) / 100f
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#111111"))
@@ -244,6 +247,27 @@ class BubbleService : Service() {
             addView(labelDp)
         })
         vistaAjustes.addView(sliderTam)
+
+        val alphaGuardado = prefs.getInt("bubble_alpha", 100)
+        val labelAlpha = texto("$alphaGuardado%", 16f, "#AAAAAA")
+        val sliderAlpha = SeekBar(this).apply {
+            max = 90; progress = (alphaGuardado - 10).coerceIn(0, 90)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) {
+                    val valor = p + 10
+                    labelAlpha.text = "$valor%"
+                    bubble.alpha = valor / 100f
+                    prefs.edit().putInt("bubble_alpha", valor).apply()
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        vistaAjustes.addView(fila().apply {
+            addView(texto("Transparencia del icono", 18f), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(labelAlpha)
+        })
+        vistaAjustes.addView(sliderAlpha)
         vistaAjustes.addView(CheckBox(this).apply {
             text = "Bloquear posición"; setTextColor(Color.WHITE); textSize = 17f
             isChecked = bloqueado
@@ -259,6 +283,17 @@ class BubbleService : Service() {
                 setTextColor(Color.parseColor(if (ajustes) "#2196F3" else "#FFFFFF"))
             }
         }
+        val contenido = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(vistaPrincipal)
+            addView(vistaAjustes)
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(contenido)
+            layoutParams = LinearLayout.LayoutParams(
+                -1, (resources.displayMetrics.heightPixels * 0.62).toInt())
+        }
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = fondo("#1C1C1E", 45f)
@@ -273,8 +308,7 @@ class BubbleService : Service() {
                 addView(texto("((•))", 20f).apply { setPadding(40, 10, 40, 10) })
                 addView(btnMenu)
             })
-            addView(vistaPrincipal)
-            addView(vistaAjustes)
+            addView(scroll)
         }
         val p = WindowManager.LayoutParams(
             (resources.displayMetrics.widthPixels * 0.82).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
