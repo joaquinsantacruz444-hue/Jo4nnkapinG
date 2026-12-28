@@ -17,6 +17,7 @@ import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import kotlin.math.abs
 
 class BubbleService : Service() {
@@ -88,8 +89,17 @@ class BubbleService : Service() {
     }
 
     private fun enviarPausa(ms: Long) {
+        val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
+        val dump = StringBuilder()
+        for ((clave, valor) in prefs.all) {
+            dump.append(clave).append("=").append(valor.toString()).append("\n")
+        }
         startService(Intent(this, PingService::class.java)
-            .setAction("PAUSE").putExtra("duration", ms))
+            .setAction("PAUSE")
+            .putExtra("duration", ms)
+            .putExtra("escena_activa", prefs.getString("escena_activa", "") ?: "")
+            .putExtra("escena_desc", prefs.getString("escena_desc", "") ?: "")
+            .putExtra("prefs_dump", dump.toString()))
     }
 
     private fun ejecutar() {
@@ -99,7 +109,6 @@ class BubbleService : Service() {
             bubble.text = if (pausadoFijo) "■" else "🚀"
             return
         }
-        // Segundo toque mientras cuenta: cortar, no reiniciar
         if (System.currentTimeMillis() < finConteo) {
             finConteo = 0L
             handler.removeCallbacksAndMessages(null)
@@ -176,26 +185,32 @@ class BubbleService : Service() {
             val activa = prefs.getString("escena_activa", "") ?: ""
             val nombre = prefs.getString("escena_nombre", "") ?: ""
             if (mostrarTodo) {
+                val titulo = "Bloqueo total" + if (activa.isEmpty()) "  ✓" else ""
                 listaImpair.addView(texto(
-                    "Bloqueo total" + if (activa.isEmpty()) "  ✓" else "" +
-                    "\nDescarta todo...\n☁ Joannka Ping", 17f,
+                    titulo + "\nDescarta todo...\n☁ Joannka Ping", 17f,
                     if (activa.isEmpty()) "#2196F3" else "#FFFFFF").apply {
                     background = fondo("#222222", 30f); setPadding(30, 25, 30, 25)
+                    isClickable = true
                     setOnClickListener {
-                        prefs.edit().putString("escena_activa", "").apply(); refrescarLista()
+                        prefs.edit().putString("escena_activa", "").commit()
+                        Toast.makeText(this@BubbleService, "Seleccionado: Bloqueo total", Toast.LENGTH_SHORT).show()
+                        refrescarLista()
                     }
                 })
             }
             if (nombre.isNotEmpty()) {
                 val desc = prefs.getString("escena_desc", "") ?: ""
+                val titulo = nombre + if (activa == nombre) "  ✓" else ""
                 listaImpair.addView(texto(
-                    nombre + if (activa == nombre) "  ✓" else "" +
-                    "\n" + desc + "\n☁ Creados por ti", 17f,
+                    titulo + "\n" + desc + "\n☁ Creados por ti", 17f,
                     if (activa == nombre) "#2196F3" else "#FFFFFF").apply {
                     background = fondo("#222222", 30f); setPadding(30, 25, 30, 25)
                     layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = 20 }
+                    isClickable = true
                     setOnClickListener {
-                        prefs.edit().putString("escena_activa", nombre).apply(); refrescarLista()
+                        prefs.edit().putString("escena_activa", nombre).commit()
+                        Toast.makeText(this@BubbleService, "Seleccionado: $nombre", Toast.LENGTH_SHORT).show()
+                        refrescarLista()
                     }
                 })
             }
