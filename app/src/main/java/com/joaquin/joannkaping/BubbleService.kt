@@ -89,22 +89,8 @@ class BubbleService : Service() {
     }
 
     private fun enviarPausa(ms: Long) {
-        val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
-        val dump = StringBuilder()
-        for ((clave, valor) in prefs.all) {
-            dump.append(clave).append("=").append(valor.toString()).append("\n")
-        }
-        Toast.makeText(
-            this,
-            "Activando: escena='${prefs.getString("escena_activa", "")}'",
-            Toast.LENGTH_LONG
-        ).show()
         startService(Intent(this, PingService::class.java)
-            .setAction("PAUSE")
-            .putExtra("duration", ms)
-            .putExtra("escena_activa", prefs.getString("escena_activa", "") ?: "")
-            .putExtra("escena_desc", prefs.getString("escena_desc", "") ?: "")
-            .putExtra("prefs_dump", dump.toString()))
+            .setAction("PAUSE").putExtra("duration", ms))
     }
 
     private fun ejecutar() {
@@ -187,37 +173,31 @@ class BubbleService : Service() {
         var mostrarTodo = true
         fun refrescarLista() {
             listaImpair.removeAllViews()
-            val activa = prefs.getString("escena_activa", "") ?: ""
+            var activa = prefs.getString("escena_activa", "") ?: ""
+            if (activa.isEmpty()) activa = "__bajada"
             val nombre = prefs.getString("escena_nombre", "") ?: ""
-            if (mostrarTodo) {
-                val titulo = "Bloqueo total" + if (activa.isEmpty()) "  ✓" else ""
+            fun opcion(clave: String, titulo: String, desc: String, fuente: String) {
+                val t = titulo + if (activa == clave) "  ✓" else ""
                 listaImpair.addView(texto(
-                    titulo + "\nDescarta todo...\n☁ Joannka Ping", 17f,
-                    if (activa.isEmpty()) "#2196F3" else "#FFFFFF").apply {
-                    background = fondo("#222222", 30f); setPadding(30, 25, 30, 25)
-                    isClickable = true
-                    setOnClickListener {
-                        prefs.edit().putString("escena_activa", "").commit()
-                        Toast.makeText(this@BubbleService, "Seleccionado: Bloqueo total", Toast.LENGTH_SHORT).show()
-                        refrescarLista()
-                    }
-                })
-            }
-            if (nombre.isNotEmpty()) {
-                val desc = prefs.getString("escena_desc", "") ?: ""
-                val titulo = nombre + if (activa == nombre) "  ✓" else ""
-                listaImpair.addView(texto(
-                    titulo + "\n" + desc + "\n☁ Creados por ti", 17f,
-                    if (activa == nombre) "#2196F3" else "#FFFFFF").apply {
+                    t + "\n" + desc + "\n☁ " + fuente, 17f,
+                    if (activa == clave) "#2196F3" else "#FFFFFF").apply {
                     background = fondo("#222222", 30f); setPadding(30, 25, 30, 25)
                     layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = 20 }
                     isClickable = true
                     setOnClickListener {
-                        prefs.edit().putString("escena_activa", nombre).commit()
-                        Toast.makeText(this@BubbleService, "Seleccionado: $nombre", Toast.LENGTH_SHORT).show()
+                        prefs.edit().putString("escena_activa", clave).commit()
+                        Toast.makeText(this@BubbleService, "Seleccionado: $titulo", Toast.LENGTH_SHORT).show()
                         refrescarLista()
                     }
                 })
+            }
+            if (mostrarTodo) {
+                opcion("__subida", "Bloqueo subida", "Congela solo tu subida...", "Joannka Ping")
+                opcion("__bajada", "Bloqueo bajada", "Congela solo tu bajada...", "Joannka Ping")
+                opcion("__ambos", "Bloqueo ambos", "Congela subida y bajada...", "Joannka Ping")
+            }
+            if (nombre.isNotEmpty()) {
+                opcion(nombre, nombre, prefs.getString("escena_desc", "") ?: "", "Creados por ti")
             }
         }
         val btnTodo = Button(this).apply { text = "Todo" }
