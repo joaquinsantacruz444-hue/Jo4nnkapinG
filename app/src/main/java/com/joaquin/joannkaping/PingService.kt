@@ -14,6 +14,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.random.Random
@@ -29,6 +30,33 @@ class PingService : VpnService() {
     private val tcpSesiones = ConcurrentHashMap<String, TcpSesion>()
     @Volatile private var retardoImpair = 0L
     @Volatile private var perdidaImpair = 0L
+
+    // Cola ordenada: los paquetes salen en el orden exacto en que entraron
+    private class ColaOrdenada {
+        private val cola = LinkedBlockingQueue<Pair<Long, () -> Unit>>()
+        @Volatile private var activa = false
+        fun iniciar() {
+            if (activa) return
+            activa = true
+            thread {
+                while (activa) {
+                    try {
+                        val (cuando, accion) = cola.take()
+                        val falta = cuando - System.currentTimeMillis()
+                        if (falta > 0) Thread.sleep(falta)
+                        accion()
+                    } catch (e: Exception) {}
+                }
+            }
+        }
+        fun encolar(retrasoMs: Long, accion: () -> Unit) {
+            iniciar()
+            cola.put(System.currentTimeMillis() + retrasoMs to accion)
+        }
+        fun limpiar() { cola.clear() }
+    }
+    private val colaSubida = ColaOrdenada()
+    private val colaBajada = ColaOrdenada()
 
     class TcpSesion(
         val srcIp: ByteArray, val dstIp: ByteArray,
@@ -85,11 +113,9 @@ class PingService : VpnService() {
                 val texto = (intent.getStringExtra("escena_desc") ?: "") + "\n" +
                     (intent.getStringExtra("prefs_dump") ?: "")
                 if (escena.isEmpty()) {
-                    // Bloqueo total seleccionado
                     pauseUntil = System.currentTimeMillis() + ms
                     impairUntil = 0L
                 } else {
-                    // Impair personalizado seleccionado
                     retardoImpair = numeroEnTexto(texto,
                         listOf("retardo", "delay", "latencia", "latency", "ret_base", "retbase"))
                     perdidaImpair = numeroEnTexto(texto,
@@ -163,8 +189,7 @@ class PingService : VpnService() {
         val cs = checksum(icmp, 0, icmp.size)
         icmp[2] = (cs shr 8).toByte(); icmp[3] = cs.toByte()
         val retraso = retrasoTotal()
-        if (retraso > 0) thread {
-            Thread.sleep(retraso)
+        if (retraso > 0) colaBajada.encolar(retraso) {
             escribir(armarIp(dstIp, srcIp, 1, icmp))
         } else escribir(armarIp(dstIp, srcIp, 1, icmp))
     }
@@ -194,8 +219,7 @@ class PingService : VpnService() {
                         val respuesta = buf.copyOf(resp.length)
                         if (srcPort != 53 && sePierde()) continue
                         val retraso = if (srcPort == 53) 0L else retrasoTotal()
-                        if (retraso > 0) thread {
-                            Thread.sleep(retraso)
+                        if (retraso > 0) colaBajada.encolar(retraso) {
                             escribir(armarUdp(dstIp, srcIp, dstPort, srcPort, respuesta))
                         } else escribir(armarUdp(dstIp, srcIp, dstPort, srcPort, respuesta))
                     } catch (e: Exception) { break }
@@ -209,7 +233,7 @@ class PingService : VpnService() {
             catch (e: Exception) {}
         }
         val retraso = if (dstPort == 53) 0L else retrasoTotal()
-        if (retraso > 0) thread { Thread.sleep(retraso); enviar() } else enviar()
+        if (retraso > 0) colaSubida.encolar(retraso) { enviar() } else enviar()
     }
 
     private fun procesarTcp(p: ByteArray, ihl: Int, fin: Int) {
@@ -252,8 +276,7 @@ class PingService : VpnService() {
                             val retraso = retrasoTotal()
                             if (retraso > 0) {
                                 val seqActual = s.serverNext
-                                thread {
-                                    Thread.sleep(retraso)
+                                colaBajada.encolar(retraso) {
                                     escribir(armarTcp(s.dstIp, s.srcIp, s.dstPort, s.srcPort,
                                         seqActual, s.clientSeq, 0x18, pedazo))
                                 }
@@ -297,7 +320,7 @@ class PingService : VpnService() {
                 enviarTcp(sesion, 0x10, ByteArray(0))
             }
             val retraso = retrasoTotal()
-            if (retraso > 0) thread { Thread.sleep(retraso); escribirDatos() } else escribirDatos()
+            if (retraso > 0) colaSubida.encolar(retraso) { escribirDatos() } else escribirDatos()
         }
         if (finF) {
             sesion.clientSeq = sesion.esperado + 1
@@ -376,6 +399,7 @@ class PingService : VpnService() {
 
     private fun stopVpn() {
         running.set(false); pauseUntil = 0L; impairUntil = 0L
+        colaSubida.limpiar(); colaBajada.limpiar()
         for (s in udpSesiones.values) try { s.close() } catch (e: Exception) {}
         for (s in tcpSesiones.values) try { s.socket.close() } catch (e: Exception) {}
         udpSesiones.clear(); tcpSesiones.clear()
