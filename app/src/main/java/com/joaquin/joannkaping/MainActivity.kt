@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) { super.onCreate(b); inicio() }
     fun sel(): MutableSet<String> = HashSet(prefs.getStringSet("apps", emptySet()) ?: emptySet())
     fun nombreDe(p: String) = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(p, 0)).toString() } catch (e: Exception) { p }
+    fun encendido() = prefs.getBoolean("vpn_activa", false)
 
     fun inicio() {
         val (raiz, col) = pantalla("Joannka Ping"); val card = tarjeta()
@@ -43,10 +44,28 @@ class MainActivity : Activity() {
         if (sel().isNotEmpty()) sub = sel().joinToString("\n") { "▦  " + nombreDe(it) }
         card.addView(tx(sub, 16f, Color.GRAY).apply { setPadding(0, dp(8), 0, dp(14)) })
         card.setOnClickListener { apps() }
-        val btn = Button(this); btn.text = "🚀  Iniciar"; btn.textSize = 18f; btn.setTextColor(Color.WHITE)
-        btn.background = fondoDe("#1E90FF", 14, resources.displayMetrics.density)
+        val btn = Button(this)
+        btn.text = if (encendido()) "■  DETENER" else "🚀  INICIAR"
+        btn.textSize = 18f; btn.setTextColor(Color.WHITE)
+        btn.background = fondoDe(if (encendido()) "#D32F2F" else "#1E90FF", 14, resources.displayMetrics.density)
         btn.layoutParams = LinearLayout.LayoutParams(-1, dp(56))
-        btn.setOnClickListener { iniciar(); startService(Intent(this, BubbleService::class.java)) }; card.addView(btn); col.addView(card)
+        btn.setOnClickListener {
+            if (encendido()) {
+                stopService(Intent(this, PingService::class.java))
+                stopService(Intent(this, BubbleService::class.java))
+                prefs.edit().putBoolean("vpn_activa", false).apply()
+                Toast.makeText(this, "VPN y burbuja apagados", Toast.LENGTH_SHORT).show()
+                inicio()
+            } else {
+                iniciar()
+                if (sel().isNotEmpty()) {
+                    startService(Intent(this, BubbleService::class.java))
+                    prefs.edit().putBoolean("vpn_activa", true).apply()
+                    inicio()
+                }
+            }
+        }
+        card.addView(btn); col.addView(card)
         col.addView(tx("Panel flotante", 17f).apply { setPadding(0, dp(18), 0, 0) })
         col.addView(tx("  Botón flotante 1  ", 15f).apply {
             background = fondoDe("#1E90FF", 20, resources.displayMetrics.density); setPadding(dp(12), dp(6), dp(12), dp(6))
@@ -60,9 +79,7 @@ class MainActivity : Activity() {
         util.addView(tx("Utilidades de pantalla", 17f).apply { setPadding(0, dp(20), 0, 0) })
         util.addView(tx("◎  Mira", 16f, Color.GRAY).apply { setPadding(0, dp(12), 0, 0) })
         col.addView(util)
-        val stop = Button(this); stop.text = "Detener"
-        stop.setOnClickListener { stopService(Intent(this, PingService::class.java)) }
-        col.addView(stop); raiz.addView(barra(0)); setContentView(raiz)
+        raiz.addView(barra(0)); setContentView(raiz)
     }
 
     fun apps() {
@@ -86,20 +103,23 @@ class MainActivity : Activity() {
     fun impairs() {
         val (raiz, col) = pantalla("Lista de Impair")
         col.addView(tx("Todo     Creados por ti", 17f, Color.parseColor("#1E90FF")).apply { setPadding(0, dp(16), 0, dp(6)) })
-        val activa = prefs.getString("escena_activa", "") ?: ""; val card = tarjeta()
-        card.addView(tx("Bloqueo total" + if (activa.isEmpty()) "  ✓" else "", 19f))
-        card.addView(tx("Descarta todos los paquetes...", 15f, Color.GRAY))
-        card.addView(tx("☁ Joannka Ping", 14f, Color.GRAY).apply { setPadding(0, dp(6), 0, 0) })
-        card.setOnClickListener { prefs.edit().putString("escena_activa", "").apply(); impairs() }
-        col.addView(card)
+        var activa = prefs.getString("escena_activa", "") ?: ""
+        if (activa.isEmpty()) activa = "__bajada"
+        fun opcion(clave: String, titulo: String, desc: String, fuente: String) {
+            val card = tarjeta()
+            card.addView(tx(titulo + if (activa == clave) "  ✓" else "", 19f,
+                if (activa == clave) Color.parseColor("#1E90FF") else Color.WHITE))
+            card.addView(tx(desc, 15f, Color.GRAY))
+            card.addView(tx("☁ $fuente", 14f, Color.GRAY).apply { setPadding(0, dp(6), 0, 0) })
+            card.setOnClickListener { prefs.edit().putString("escena_activa", clave).apply(); impairs() }
+            col.addView(card)
+        }
+        opcion("__subida", "Bloqueo subida", "Congela solo tu subida...", "Joannka Ping")
+        opcion("__bajada", "Bloqueo bajada", "Congela solo tu bajada...", "Joannka Ping")
+        opcion("__ambos", "Bloqueo ambos", "Congela subida y bajada...", "Joannka Ping")
         val nombreEsc = prefs.getString("escena_nombre", "") ?: ""
         if (nombreEsc.isNotEmpty()) {
-            val c2 = tarjeta()
-            c2.addView(tx(nombreEsc + if (activa == nombreEsc) "  ✓" else "", 19f))
-            c2.addView(tx(prefs.getString("escena_desc", "") ?: "", 15f, Color.GRAY))
-            c2.addView(tx("☁ Creados por ti", 14f, Color.GRAY).apply { setPadding(0, dp(6), 0, 0) })
-            c2.setOnClickListener { prefs.edit().putString("escena_activa", nombreEsc).apply(); impairs() }
-            col.addView(c2)
+            opcion(nombreEsc, nombreEsc, prefs.getString("escena_desc", "") ?: "", "Creados por ti")
         }
         val crear = Button(this); crear.text = "+  Crear Impair"; crear.textSize = 17f
         crear.setOnClickListener { crear() }; col.addView(crear)
