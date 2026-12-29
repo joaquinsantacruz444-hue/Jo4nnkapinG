@@ -118,7 +118,7 @@ class BubbleService : Service() {
         val params = WindowManager.LayoutParams(tamPx, tamPx, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START; x = 50 + offset; y = 300 + offset
         }
-                val escenaGuardada = prefs.getString("escena_bolita_$id", when (id) { 1 -> "__bajada"; 2 -> "__subida"; else -> "__ambos" })!!
+        val escenaGuardada = prefs.getString("escena_bolita_$id", when (id) { 1 -> "__bajada"; 2 -> "__subida"; else -> "__ambos" })!!
         val item = BubbleItem(id, view, params, escena = escenaGuardada)
         mostrarPlay(item)
 
@@ -142,6 +142,13 @@ class BubbleService : Service() {
     }
 
     private fun enviarPausa(item: BubbleItem, ms: Long) {
+        if (ms <= 0L) {
+            val otraActivaMismaEscena = bubbles.any {
+                it.id != item.id && it.escena == item.escena &&
+                (it.pausadoFijo || System.currentTimeMillis() < it.finConteo)
+            }
+            if (otraActivaMismaEscena) return
+        }
         prefs.edit().putString("escena_activa", item.escena).commit()
         startService(Intent(this, PingService::class.java)
             .setAction("PAUSE")
