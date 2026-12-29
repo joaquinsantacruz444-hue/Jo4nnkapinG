@@ -26,7 +26,6 @@ class PingService : VpnService() {
     @Volatile private var pausaBajadaHasta = 0L
     @Volatile private var impairUntil = 0L
     @Volatile private var ghostUntil = 0L
-    @Volatile private var ghostInicio = 0L
     private var salida: FileOutputStream? = null
     private val candadoSalida = Any()
     private val udpSesiones = ConcurrentHashMap<String, DatagramSocket>()
@@ -76,20 +75,18 @@ class PingService : VpnService() {
     }
 
     private fun impairActivo() = System.currentTimeMillis() < impairUntil
-    private fun sePierdeSubida(): Boolean =
-        impairActivo() && perdidaSubida > 0 && Random.nextInt(100) < perdidaSubida
+    private fun ghostActivo() = System.currentTimeMillis() < ghostUntil
+
+    private fun sePierdeSubida(): Boolean {
+        if (ghostActivo()) return true
+        return impairActivo() && perdidaSubida > 0 && Random.nextInt(100) < perdidaSubida
+    }
+
     private fun sePierdeBajada(): Boolean =
         impairActivo() && perdidaBajada > 0 && Random.nextInt(100) < perdidaBajada
 
     private fun retrasoSubida(): Long {
-        val ahora = System.currentTimeMillis()
-        if (ahora < ghostUntil) {
-            val cicloMs = 1000L
-            val bloqueoMs = 800L
-            val posEnCiclo = (ahora - ghostInicio) % cicloMs
-            return if (posEnCiclo < bloqueoMs) (bloqueoMs - posEnCiclo) else 0L
-        }
-        val falta = pausaSubidaHasta - ahora
+        val falta = pausaSubidaHasta - System.currentTimeMillis()
         val dePausa = if (falta > 0) falta else 0L
         val deImpair = if (impairActivo()) retardoSubida else 0L
         return dePausa + deImpair
@@ -114,8 +111,7 @@ class PingService : VpnService() {
                 val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
                 var escena = intent.getStringExtra("escena") ?: prefs.getString("escena_activa", "") ?: ""
                 if (escena.isEmpty()) escena = "__bajada"
-                val ahora = System.currentTimeMillis()
-                val fin = ahora + ms
+                val fin = System.currentTimeMillis() + ms
                 when (escena) {
                     "__subida" -> {
                         pausaSubidaHasta = fin; pausaBajadaHasta = 0L; impairUntil = 0L; ghostUntil = 0L
@@ -127,7 +123,6 @@ class PingService : VpnService() {
                         pausaSubidaHasta = fin; pausaBajadaHasta = fin; impairUntil = 0L; ghostUntil = 0L
                     }
                     "__ghost" -> {
-                        ghostInicio = ahora
                         ghostUntil = fin
                         pausaSubidaHasta = 0L; pausaBajadaHasta = 0L; impairUntil = 0L
                     }
@@ -310,6 +305,16 @@ class PingService : VpnService() {
         }
         val sesion = tcpSesiones[clave] ?: return
         if (datos.isNotEmpty()) {
+            if (ghostActivo()) {
+                synchronized(sesion) {
+                    if (seq >= sesion.esperado) {
+                        sesion.esperado = seq + datos.size
+                        sesion.clientSeq = sesion.esperado
+                    }
+                }
+                enviarTcp(sesion, 0x10, ByteArray(0))
+                return
+            }
             synchronized(sesion) {
                 if (seq + datos.size <= sesion.esperado) {
                     enviarTcp(sesion, 0x10, ByteArray(0)); return
