@@ -138,7 +138,7 @@ class MainActivity : Activity() {
         col.addView(util)
         raiz.addView(barra(0)); setContentView(raiz)
     }
-    fun personalizar(tab: Int) {
+        fun personalizar(tab: Int) {
         val (raiz, col) = pantalla("←  Botón flotante")
         raiz.getChildAt(0).setOnClickListener { inicio() }
         val preview = TextView(this).apply { gravity = Gravity.CENTER }
@@ -283,9 +283,8 @@ class MainActivity : Activity() {
         col.addView(tx("Los cambios se aplican al volver a iniciar la burbuja.", 14f, Color.GRAY)
             .apply { setPadding(0, dp(24), 0, dp(24)) })
         setContentView(raiz)
-    }
-
-    fun apps() {
+        }
+            fun apps() {
         val (raiz, col) = pantalla("←  Apps de destino")
         raiz.getChildAt(0).setOnClickListener { inicio() }
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -302,6 +301,7 @@ class MainActivity : Activity() {
         }
         setContentView(raiz)
     }
+
     fun impairs() {
         val (raiz, col) = pantalla("Lista de Impair")
         col.addView(tx("Todo     Creados por ti", 17f, Color.parseColor("#1E90FF")).apply { setPadding(0, dp(16), 0, dp(6)) })
@@ -313,12 +313,16 @@ class MainActivity : Activity() {
                 if (activa == clave) Color.parseColor("#1E90FF") else Color.WHITE))
             card.addView(tx(desc, 15f, Color.GRAY))
             card.addView(tx("☁ $fuente", 14f, Color.GRAY).apply { setPadding(0, dp(6), 0, 0) })
-            card.setOnClickListener { prefs.edit().putString("escena_activa", clave).apply(); impairs() }
+            card.setOnClickListener {
+                prefs.edit().putString("escena_activa", clave).putString("escena_bolita_1", clave).apply()
+                impairs()
+            }
             col.addView(card)
         }
         opcion("__subida", "Bloqueo subida", "Congela solo tu subida...", "Joannka Ping")
         opcion("__bajada", "Bloqueo bajada", "Congela solo tu bajada...", "Joannka Ping")
         opcion("__ambos", "Bloqueo ambos", "Congela subida y bajada...", "Joannka Ping")
+        opcion("__ghost", "Ghost Mode", "Desincroniza posición por pulsos...", "Joannka Ping")
         val nombreEsc = prefs.getString("escena_nombre", "") ?: ""
         if (nombreEsc.isNotEmpty()) opcion(nombreEsc, nombreEsc, prefs.getString("escena_desc", "") ?: "", "Creados por ti")
         val crear = Button(this); crear.text = "+  Crear Impair"; crear.textSize = 17f
@@ -373,7 +377,7 @@ class MainActivity : Activity() {
         val et = EditText(this); et.hint = pista; et.setTextColor(Color.WHITE); et.setHintTextColor(Color.GRAY)
         et.setText(prefs.getString("esc_${dir}_$clave", "") ?: ""); cuerpo.addView(et); return et
     }
-    fun crear(dir: String = "subida") {
+        fun crear(dir: String = "subida") {
         val (raiz, col) = pantalla("←  Añadir Escena")
         raiz.getChildAt(0).setOnClickListener { impairs() }
         col.addView(tx("Nombre *", 16f).apply { setPadding(0, dp(16), 0, dp(6)) })
