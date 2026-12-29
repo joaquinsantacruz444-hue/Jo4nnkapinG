@@ -96,7 +96,8 @@ class BubbleService : Service() {
             tg.startTone(tono, 180); handler.postDelayed({ tg.release() }, 300)
         } catch (e: Exception) {}
     }
-        override fun onCreate() {
+
+    override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         crearBolita(1)
@@ -117,7 +118,7 @@ class BubbleService : Service() {
         val params = WindowManager.LayoutParams(tamPx, tamPx, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START; x = 50 + offset; y = 300 + offset
         }
-        val escenaGuardada = prefs.getString("escena_bolita_$id", when (id) { 1 -> "__bajada"; 2 -> "__subida"; else -> "__ambos" })!!
+                val escenaGuardada = prefs.getString("escena_bolita_$id", when (id) { 1 -> "__bajada"; 2 -> "__subida"; else -> "__ambos" })!!
         val item = BubbleItem(id, view, params, escena = escenaGuardada)
         mostrarPlay(item)
 
@@ -150,8 +151,10 @@ class BubbleService : Service() {
 
     private fun ejecutar(item: BubbleItem) {
         if (item.ejecutarHastaDetener) {
-            item.pausadoFijo = !item.pausadoFijo; enviarPausa(item, if (item.pausadoFijo) 86400000L else 0L)
-            if (item.pausadoFijo) { sonido(); mostrarPausa(item) } else mostrarPlay(item); return
+            item.pausadoFijo = !item.pausadoFijo
+            enviarPausa(item, if (item.pausadoFijo) 86400000L else 0L)
+            if (item.pausadoFijo) { sonido(); mostrarPausa(item) } else mostrarPlay(item)
+            return
         }
         if (System.currentTimeMillis() < item.finConteo) {
             item.finConteo = 0L; item.countRunnable?.let { handler.removeCallbacks(it) }; enviarPausa(item, 0L); mostrarPlay(item); return
@@ -175,6 +178,7 @@ class BubbleService : Service() {
         }
         item.countRunnable = runnable; handler.post(runnable)
     }
+
         private fun togglePanel(item: BubbleItem) {
         if (panel != null) { closePanel(); return }
         val vistaPrincipal = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -208,7 +212,7 @@ class BubbleService : Service() {
                 opcion("__subida", "Bloqueo subida", "Congela solo tu subida...", "Joannka Ping")
                 opcion("__bajada", "Bloqueo bajada", "Congela solo tu bajada...", "Joannka Ping")
                 opcion("__ambos", "Bloqueo ambos", "Congela subida y bajada...", "Joannka Ping")
-                opcion("__ghost", "Ghost Mode", "Desincroniza posición por pulsos...", "Joannka Ping")
+                opcion("__ghost", "Ghost Mode", "Retiene posición y libera en saltitos...", "Joannka Ping")
             }
             if (nombre.isNotEmpty()) opcion(nombre, nombre, prefs.getString("escena_desc", "") ?: "", "Creados por ti")
         }
