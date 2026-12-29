@@ -78,7 +78,8 @@ class PingService : VpnService() {
         @Volatile var conectado = false
         val pendientes = mutableListOf<ByteArray>()
     }
-        private fun impairActivo() = System.currentTimeMillis() < impairUntil
+
+    private fun impairActivo() = System.currentTimeMillis() < impairUntil
     private fun ghostActivo() = System.currentTimeMillis() < ghostUntil
 
     private fun soltarGhost() {
@@ -125,34 +126,39 @@ class PingService : VpnService() {
             "STOP" -> { stopVpn(); stopSelf(); return START_NOT_STICKY }
             "PAUSE" -> {
                 val ms = intent.getLongExtra("duration", 0L)
-                if (!running.get()) thread { establecer() }
-                if (ms <= 0L) {
-                    pausaSubidaHasta = 0L; pausaBajadaHasta = 0L; impairUntil = 0L
-                    soltarGhost()
-                    return START_STICKY
-                }
                 val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
                 var escena = intent.getStringExtra("escena") ?: prefs.getString("escena_activa", "") ?: ""
                 if (escena.isEmpty()) escena = "__bajada"
+
+                if (!running.get()) thread { establecer() }
+
+                if (ms <= 0L) {
+                    when (escena) {
+                        "__subida" -> pausaSubidaHasta = 0L
+                        "__bajada" -> pausaBajadaHasta = 0L
+                        "__ambos" -> { pausaSubidaHasta = 0L; pausaBajadaHasta = 0L }
+                        "__ghost" -> soltarGhost()
+                        else -> impairUntil = 0L
+                    }
+                    return START_STICKY
+                }
+
                 val fin = System.currentTimeMillis() + ms
                 when (escena) {
                     "__subida" -> {
-                        soltarGhost()
-                        pausaSubidaHasta = fin; pausaBajadaHasta = 0L; impairUntil = 0L
+                        pausaSubidaHasta = fin
                     }
                     "__bajada" -> {
-                        soltarGhost()
-                        pausaBajadaHasta = fin; pausaSubidaHasta = 0L; impairUntil = 0L
+                        pausaBajadaHasta = fin
                     }
                     "__ambos" -> {
-                        soltarGhost()
-                        pausaSubidaHasta = fin; pausaBajadaHasta = fin; impairUntil = 0L
+                        pausaSubidaHasta = fin
+                        pausaBajadaHasta = fin
                     }
                     "__ghost" -> {
                         colaGhost.clear()
                         soltandoGhost = false
                         ghostUntil = fin
-                        pausaSubidaHasta = 0L; pausaBajadaHasta = 0L; impairUntil = 0L
                         Handler(Looper.getMainLooper()).postDelayed({
                             if (System.currentTimeMillis() >= ghostUntil && ghostUntil > 0L) {
                                 soltarGhost()
@@ -160,13 +166,11 @@ class PingService : VpnService() {
                         }, ms + 20L)
                     }
                     else -> {
-                        soltarGhost()
                         retardoSubida = prefs.getInt("esc_subida_ret_base", 0).toLong()
                         retardoBajada = prefs.getInt("esc_bajada_ret_base", 0).toLong()
                         perdidaSubida = prefs.getInt("esc_subida_per_aleatoria", 0).toLong()
                         perdidaBajada = prefs.getInt("esc_bajada_per_aleatoria", 0).toLong()
                         impairUntil = fin
-                        pausaSubidaHasta = 0L; pausaBajadaHasta = 0L
                         Handler(Looper.getMainLooper()).post {
                             Toast.makeText(this,
                                 "$escena subida:${retardoSubida}ms/${perdidaSubida}% bajada:${retardoBajada}ms/${perdidaBajada}%",
@@ -180,8 +184,7 @@ class PingService : VpnService() {
         if (!running.get()) thread { establecer() }
         return START_STICKY
     }
-
-    private fun establecer() {
+        private fun establecer() {
         if (!running.compareAndSet(false, true)) return
         val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
         val apps = prefs.getStringSet("apps", emptySet()) ?: emptySet()
@@ -211,7 +214,7 @@ class PingService : VpnService() {
         }
     }
 
-        private fun procesar(p: ByteArray) {
+    private fun procesar(p: ByteArray) {
         if (p.size < 20) return
         if (((p[0].toInt() shr 4) and 0xF) != 4) return
         val ihl = (p[0].toInt() and 0xF) * 4
@@ -294,8 +297,7 @@ class PingService : VpnService() {
         val retraso = if (dstPort == 53) 0L else retrasoSubida()
         if (retraso > 0) colaSubida.encolar(retraso) { enviar() } else enviar()
     }
-
-    private fun procesarTcp(p: ByteArray, ihl: Int, fin: Int) {
+        private fun procesarTcp(p: ByteArray, ihl: Int, fin: Int) {
         if (fin < ihl + 20) return
         val srcIp = p.copyOfRange(12, 16); val dstIp = p.copyOfRange(16, 20)
         val srcPort = puerto(p, ihl); val dstPort = puerto(p, ihl + 2)
@@ -378,7 +380,6 @@ class PingService : VpnService() {
                 } catch (e: Exception) {}
                 enviarTcp(sesion, 0x10, ByteArray(0))
             }
-            // TCP pasa siempre para no cortar la sesión ni desconectarte
             val retraso = retrasoSubida()
             if (retraso > 0) colaSubida.encolar(retraso) { escribirDatos() } else escribirDatos()
         }
@@ -388,7 +389,8 @@ class PingService : VpnService() {
             try { sesion.socket.shutdownOutput() } catch (e: Exception) {}
         }
     }
-        private fun enviarTcp(s: TcpSesion, flags: Int, datos: ByteArray) {
+
+    private fun enviarTcp(s: TcpSesion, flags: Int, datos: ByteArray) {
         val seq = if (flags and 0x02 != 0) s.serverSeq else s.serverNext
         escribir(armarTcp(s.dstIp, s.srcIp, s.dstPort, s.srcPort, seq, s.clientSeq, flags, datos))
     }
