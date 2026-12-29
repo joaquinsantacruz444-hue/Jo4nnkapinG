@@ -204,7 +204,12 @@ class BubbleService : Service() {
                     }
                 })
             }
-            if (mostrarTodo) { opcion("__subida", "Bloqueo subida", "Congela solo tu subida...", "Joannka Ping"); opcion("__bajada", "Bloqueo bajada", "Congela solo tu bajada...", "Joannka Ping"); opcion("__ambos", "Bloqueo ambos", "Congela subida y bajada...", "Joannka Ping") }
+            if (mostrarTodo) {
+                opcion("__subida", "Bloqueo subida", "Congela solo tu subida...", "Joannka Ping")
+                opcion("__bajada", "Bloqueo bajada", "Congela solo tu bajada...", "Joannka Ping")
+                opcion("__ambos", "Bloqueo ambos", "Congela subida y bajada...", "Joannka Ping")
+                opcion("__ghost", "Ghost Mode", "Desincroniza posición por pulsos...", "Joannka Ping")
+            }
             if (nombre.isNotEmpty()) opcion(nombre, nombre, prefs.getString("escena_desc", "") ?: "", "Creados por ti")
         }
         val btnTodo = Button(this).apply { text = "Todo" }; val btnCreados = Button(this).apply { text = "Creados por ti" }
