@@ -34,8 +34,8 @@ class PingService : VpnService() {
     @Volatile private var soltandoGhost = false
 
     private val colaGhost = ConcurrentLinkedQueue<() -> Unit>()
-    private val maxPaquetesGhost = 25
-    private val pausaSaltitoMs = 45L
+    private val maxPaquetesGhost = 45
+    private val pausaSaltitoMs = 22L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val finGhostRunnable = Runnable {
@@ -95,7 +95,7 @@ class PingService : VpnService() {
     private val cfgSubida = ConfigDir()
     private val cfgBajada = ConfigDir()
 
-    private class ColaOrdenada(private val maxCapacidad: Int = 180) {
+    private class ColaOrdenada {
         private val cola = LinkedBlockingQueue<Pair<Long, () -> Unit>>()
         @Volatile private var activa = false
         private var hilo: Thread? = null
@@ -111,7 +111,7 @@ class PingService : VpnService() {
                         if (falta > 0) Thread.sleep(falta)
                         if (activa) accion()
                     } catch (e: InterruptedException) {
-                        if (!activa) break
+                        break
                     } catch (e: Exception) {}
                 }
             }
@@ -119,23 +119,7 @@ class PingService : VpnService() {
 
         fun encolar(retrasoMs: Long, accion: () -> Unit) {
             iniciar()
-            while (cola.size >= maxCapacidad) {
-                cola.poll()
-            }
             cola.put(System.currentTimeMillis() + retrasoMs to accion)
-        }
-
-        fun liberarTodo() {
-            val pendientes = mutableListOf<Pair<Long, () -> Unit>>()
-            cola.drainTo(pendientes)
-            hilo?.interrupt()
-            if (pendientes.isNotEmpty()) {
-                thread {
-                    for ((_, accion) in pendientes) {
-                        try { accion() } catch (e: Exception) {}
-                    }
-                }
-            }
         }
 
         fun limpiar() {
@@ -146,8 +130,8 @@ class PingService : VpnService() {
         }
     }
 
-    private val colaSubida = ColaOrdenada(180)
-    private val colaBajada = ColaOrdenada(180)
+    private val colaSubida = ColaOrdenada()
+    private val colaBajada = ColaOrdenada()
         class TcpSesion(
         val srcIp: ByteArray, val dstIp: ByteArray,
         val srcPort: Int, val dstPort: Int,
@@ -365,26 +349,11 @@ class PingService : VpnService() {
 
                 if (ms <= 0L) {
                     when (escena) {
-                        "__subida" -> {
-                            pausaSubidaHasta = 0L
-                            colaSubida.liberarTodo()
-                        }
-                        "__bajada" -> {
-                            pausaBajadaHasta = 0L
-                            colaBajada.liberarTodo()
-                        }
-                        "__ambos" -> {
-                            pausaSubidaHasta = 0L
-                            pausaBajadaHasta = 0L
-                            colaSubida.liberarTodo()
-                            colaBajada.liberarTodo()
-                        }
+                        "__subida" -> pausaSubidaHasta = 0L
+                        "__bajada" -> pausaBajadaHasta = 0L
+                        "__ambos" -> { pausaSubidaHasta = 0L; pausaBajadaHasta = 0L }
                         "__ghost" -> soltarGhost()
-                        else -> {
-                            impairUntil = 0L
-                            colaSubida.liberarTodo()
-                            colaBajada.liberarTodo()
-                        }
+                        else -> impairUntil = 0L
                     }
                     return START_STICKY
                 }
@@ -535,7 +504,7 @@ class PingService : VpnService() {
                 coincideFiltro(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)
         val limiteCola = if (retenerPorEscena) cfgSubida.buferMax else maxPaquetesGhost
 
-        if (dstPort != 53 && datos.size >= 55) {
+        if (dstPort != 53 && datos.size >= 44) {
             if (ghostActivo() || retenerPorEscena) {
                 if (colaGhost.size >= limiteCola) {
                     colaGhost.poll()
