@@ -111,8 +111,7 @@ class BubbleService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         crearBolita(1)
     }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             "ADD_BUBBLE" -> { val id = intent.getIntExtra("BUBBLE_ID", bubbles.size + 1); if (bubbles.none { it.id == id }) crearBolita(id) }
             "REMOVE_BUBBLE" -> { val id = intent.getIntExtra("BUBBLE_ID", -1); bubbles.find { it.id == id }?.let { eliminarBolita(it) } }
@@ -156,7 +155,8 @@ class BubbleService : Service() {
         bubbles.remove(item)
         if (bubbles.isEmpty()) stopSelf()
     }
-        private fun enviarPausa(item: BubbleItem, ms: Long) {
+
+    private fun enviarPausa(item: BubbleItem, ms: Long) {
         if (ms <= 0L) {
             val otraActivaMismaEscena = bubbles.any {
                 it.id != item.id && it.escena == item.escena &&
@@ -204,8 +204,7 @@ class BubbleService : Service() {
         }
         item.countRunnable = runnable; handler.post(runnable)
     }
-
-    private fun togglePanel(item: BubbleItem) {
+        private fun togglePanel(item: BubbleItem) {
         if (panel != null) { closePanel(); return }
         val vistaPrincipal = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val vistaAjustes = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
@@ -261,7 +260,8 @@ class BubbleService : Service() {
             addView(Button(this@BubbleService).apply { text = "+ Crear nueva bolita"; setOnClickListener { val sigId = (bubbles.maxOfOrNull { it.id } ?: 0) + 1; crearBolita(sigId); Toast.makeText(this@BubbleService, "Bolita #$sigId creada", Toast.LENGTH_SHORT).show() } })
             if (bubbles.size > 1) addView(Button(this@BubbleService).apply { text = "Eliminar esta bolita (#${item.id})"; setTextColor(Color.parseColor("#FF5252")); setOnClickListener { closePanel(); eliminarBolita(item) } })
         }
-                val contenido = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(vistaPrincipal); addView(vistaAjustes) }
+        val btnMenu = texto("≡", 26f).apply { setPadding(40, 0, 10, 0); setOnClickListener { val aj = vistaAjustes.visibility == View.GONE; vistaAjustes.visibility = if (aj) View.VISIBLE else View.GONE; vistaPrincipal.visibility = if (aj) View.GONE else View.VISIBLE; setTextColor(Color.parseColor(if (aj) "#2196F3" else "#FFFFFF")) } }
+        val contenido = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(vistaPrincipal); addView(vistaAjustes) }
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(contenido); layoutParams = LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.62).toInt()) }
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = fondo("#1C1C1E", 45f); setPadding(45, 35, 45, 40)
