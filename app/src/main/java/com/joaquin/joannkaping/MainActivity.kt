@@ -32,7 +32,10 @@ class MainActivity : Activity() {
         val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
         scroll.addView(col); raiz.addView(scroll); return Pair(raiz, col)
     }
+
     override fun onCreate(b: Bundle?) { super.onCreate(b); inicio() }
+    override fun onResume() { super.onResume(); inicio() }
+
     fun sel(): MutableSet<String> = HashSet(prefs.getStringSet("apps", emptySet()) ?: emptySet())
     fun nombreDe(p: String) = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(p, 0)).toString() } catch (e: Exception) { p }
     fun encendido() = prefs.getBoolean("vpn_activa", false)
@@ -52,23 +55,13 @@ class MainActivity : Activity() {
         btn.layoutParams = LinearLayout.LayoutParams(-1, dp(56))
         btn.setOnClickListener {
             if (encendido()) {
-                stopService(Intent(this, PingService::class.java))
+                stopService(Intent(this, PingService::class.java).setAction("STOP"))
                 stopService(Intent(this, BubbleService::class.java))
                 prefs.edit().putBoolean("vpn_activa", false).apply()
                 Toast.makeText(this, "VPN y burbuja apagados", Toast.LENGTH_SHORT).show()
                 inicio()
             } else {
                 iniciar()
-                if (sel().isNotEmpty() && Settings.canDrawOverlays(this)) {
-                    val cantidad = prefs.getInt("total_bolitas", 1)
-                    for (i in 1..cantidad) {
-                        startService(Intent(this, BubbleService::class.java).apply {
-                            action = "ADD_BUBBLE"; putExtra("BUBBLE_ID", i)
-                        })
-                    }
-                    prefs.edit().putBoolean("vpn_activa", true).apply()
-                    inicio()
-                }
             }
         }
         card.addView(btn); col.addView(card)
@@ -451,6 +444,7 @@ class MainActivity : Activity() {
         card.addView(tx("Tamaño y posición se ajustan dejando presionada la burbuja.", 15f, Color.GRAY).apply { setPadding(0, dp(8), 0, 0) })
         col.addView(card); raiz.addView(barra(2)); setContentView(raiz)
     }
+
     fun barra(activa: Int): LinearLayout {
         val fila = LinearLayout(this); fila.setPadding(0, dp(10), 0, dp(6))
         val nombres = listOf("⌂\nInicio", "▦\nImpairs", "⚙\nAjustes")
@@ -463,21 +457,44 @@ class MainActivity : Activity() {
         }
         return fila
     }
+
     fun iniciar() {
-        if (sel().isEmpty()) { Toast.makeText(this, "Elige al menos una app", Toast.LENGTH_LONG).show(); apps(); return }
-        if (!Settings.canDrawOverlays(this)) {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        } else {
-            val vpn = VpnService.prepare(this)
-            if (vpn != null) startActivityForResult(vpn, 1) else flotar()
+        if (sel().isEmpty()) {
+            Toast.makeText(this, "Elige al menos una app primero", Toast.LENGTH_SHORT).show()
+            apps()
+            return
         }
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Activa el permiso para mostrar encima de otras apps", Toast.LENGTH_LONG).show()
+            startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), 101)
+            return
+        }
+        val vpnIntent = VpnService.prepare(this)
+        if (vpnIntent != null) {
+            startActivityForResult(vpnIntent, 102)
+            return
+        }
+        arrancarServicios()
     }
-    fun flotar() {
-        stopService(Intent(this, PingService::class.java)); startService(Intent(this, PingService::class.java))
-        Toast.makeText(this, "VPN conectada", Toast.LENGTH_SHORT).show()
+
+    private fun arrancarServicios() {
+        startService(Intent(this, PingService::class.java))
+        val cantidad = prefs.getInt("total_bolitas", 1)
+        for (i in 1..cantidad) {
+            startService(Intent(this, BubbleService::class.java).apply {
+                action = "ADD_BUBBLE"; putExtra("BUBBLE_ID", i)
+            })
+        }
+        prefs.edit().putBoolean("vpn_activa", true).apply()
+        inicio()
     }
-    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
-        super.onActivityResult(req, res, data)
-        if (req == 1 && res == RESULT_OK) flotar()
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 101 && Settings.canDrawOverlays(this)) {
+            iniciar()
+        } else if (requestCode == 102 && resultCode == RESULT_OK) {
+            arrancarServicios()
+        }
     }
 }
