@@ -31,8 +31,8 @@ class PingService : VpnService() {
     @Volatile private var soltandoGhost = false
 
     private val colaGhost = ConcurrentLinkedQueue<() -> Unit>()
-    private val maxPaquetesGhost = 25
-    private val pausaSaltitoMs = 45L
+    private val maxPaquetesGhost = 85
+    private val pausaSaltitoMs = 15L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val finGhostRunnable = Runnable {
@@ -378,7 +378,7 @@ class PingService : VpnService() {
         }
 
         val retenerPorEscena = impairActivo() && cfgSubida.retenerUdp && coincideFiltro(cfgSubida, "UDP", dstPort, datos.size)
-        if (dstPort != 53 && datos.size >= 55) {
+        if (dstPort != 53 && datos.size >= 68) {
             if (ghostActivo() || retenerPorEscena) {
                 if (colaGhost.size >= maxPaquetesGhost) {
                     colaGhost.poll()
