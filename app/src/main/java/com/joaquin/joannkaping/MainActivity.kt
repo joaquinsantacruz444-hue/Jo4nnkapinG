@@ -276,8 +276,8 @@ class MainActivity : Activity() {
         col.addView(tx("Los cambios se aplican al volver a iniciar la burbuja.", 14f, Color.GRAY)
             .apply { setPadding(0, dp(24), 0, dp(24)) })
         setContentView(raiz)
-        }
-            fun apps() {
+    }
+        fun apps() {
         val (raiz, col) = pantalla("←  Apps de destino")
         raiz.getChildAt(0).setOnClickListener { inicio() }
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
