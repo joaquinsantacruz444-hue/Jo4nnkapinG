@@ -21,7 +21,8 @@ class BubbleService : Service() {
         var escena: String = when (id) { 1 -> "__bajada"; 2 -> "__subida"; else -> "__ambos" },
         var durationMs: Long = 2000L, var ejecutarHastaDetener: Boolean = false,
         var bloqueado: Boolean = false, var pausadoFijo: Boolean = false,
-        var finConteo: Long = 0L, var girando: Boolean = false, var countRunnable: Runnable? = null
+        var finConteo: Long = 0L, var girando: Boolean = false,
+        var countRunnable: Runnable? = null, var spinRunnable: Runnable? = null
     )
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -64,10 +65,12 @@ class BubbleService : Service() {
     }
 
     private fun mostrarPlay(item: BubbleItem) {
+        item.girando = false
+        item.spinRunnable?.let { handler.removeCallbacks(it) }
         item.view.text = prefs.getString("icono_play", "🚀")
         item.view.textSize = prefs.getInt("icono_play_tam", 24).toFloat()
         item.view.setTextColor(Color.parseColor(prefs.getString("icono_play_color", "#FFFFFF")))
-        item.view.typeface = Typeface.DEFAULT; item.view.rotation = 0f; item.girando = false
+        item.view.typeface = Typeface.DEFAULT; item.view.rotation = 0f
         aplicarEstilo(item)
     }
 
@@ -75,15 +78,21 @@ class BubbleService : Service() {
         item.view.text = prefs.getString("icono_pausa", "❚❚")
         item.view.textSize = prefs.getInt("icono_pausa_tam", 24).toFloat()
         item.view.setTextColor(Color.parseColor(prefs.getString("icono_pausa_color", "#FFFFFF")))
-        aplicarEstilo(item)
+        aplicarEstilo(item, 1f)
         val efecto = prefs.getString("continuo_efecto", "giro")
         if (efecto == "giro" || efecto == "anillo") {
+            item.spinRunnable?.let { handler.removeCallbacks(it) }
             item.girando = true
-            handler.post(object : Runnable {
+            val spin = object : Runnable {
                 override fun run() {
-                    if (item.girando && item.pausadoFijo) { item.view.rotation = (item.view.rotation + 12f) % 360f; handler.postDelayed(this, 50) }
+                    if (item.girando && item.pausadoFijo) {
+                        item.view.rotation = (item.view.rotation + 12f) % 360f
+                        handler.postDelayed(this, 50)
+                    }
                 }
-            })
+            }
+            item.spinRunnable = spin
+            handler.post(spin)
         }
     }
 
@@ -135,13 +144,19 @@ class BubbleService : Service() {
     }
 
     private fun eliminarBolita(item: BubbleItem) {
+        item.girando = false
         item.countRunnable?.let { handler.removeCallbacks(it) }
+        item.spinRunnable?.let { handler.removeCallbacks(it) }
+        if (item.pausadoFijo || System.currentTimeMillis() < item.finConteo) {
+            item.pausadoFijo = false
+            item.finConteo = 0L
+            enviarPausa(item, 0L)
+        }
         try { wm.removeView(item.view) } catch (e: Exception) {}
         bubbles.remove(item)
         if (bubbles.isEmpty()) stopSelf()
     }
-
-    private fun enviarPausa(item: BubbleItem, ms: Long) {
+        private fun enviarPausa(item: BubbleItem, ms: Long) {
         if (ms <= 0L) {
             val otraActivaMismaEscena = bubbles.any {
                 it.id != item.id && it.escena == item.escena &&
@@ -149,7 +164,7 @@ class BubbleService : Service() {
             }
             if (otraActivaMismaEscena) return
         }
-        prefs.edit().putString("escena_activa", item.escena).commit()
+        prefs.edit().putString("escena_activa", item.escena).apply()
         startService(Intent(this, PingService::class.java)
             .setAction("PAUSE")
             .putExtra("duration", ms)
@@ -180,13 +195,17 @@ class BubbleService : Service() {
                         item.view.text = when (prefs.getString("digitos_formato", "1")) { "0" -> ((falta + 999) / 1000).toString(); "2" -> String.format("%.2f", falta / 1000.0).replace(".", ","); else -> String.format("%.1f", falta / 1000.0).replace(".", ",") }
                     } else item.view.text = prefs.getString("icono_pausa", "❚❚")
                     handler.postDelayed(this, 50)
-                } else if (item.finConteo == fin) { item.finConteo = 0L; mostrarPlay(item) }
+                } else if (item.finConteo == fin) {
+                    item.finConteo = 0L
+                    enviarPausa(item, 0L)
+                    mostrarPlay(item)
+                }
             }
         }
         item.countRunnable = runnable; handler.post(runnable)
     }
 
-        private fun togglePanel(item: BubbleItem) {
+    private fun togglePanel(item: BubbleItem) {
         if (panel != null) { closePanel(); return }
         val vistaPrincipal = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val vistaAjustes = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
@@ -209,7 +228,7 @@ class BubbleService : Service() {
                     background = fondo("#222222", 30f); setPadding(30, 25, 30, 25); layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = 20 }; isClickable = true
                     setOnClickListener {
                         item.escena = clave
-                        prefs.edit().putString("escena_bolita_${item.id}", clave).putString("escena_activa", clave).commit()
+                        prefs.edit().putString("escena_bolita_${item.id}", clave).putString("escena_activa", clave).apply()
                         Toast.makeText(this@BubbleService, "Bolita #${item.id}: $titulo", Toast.LENGTH_SHORT).show()
                         refrescarLista()
                     }
@@ -242,8 +261,7 @@ class BubbleService : Service() {
             addView(Button(this@BubbleService).apply { text = "+ Crear nueva bolita"; setOnClickListener { val sigId = (bubbles.maxOfOrNull { it.id } ?: 0) + 1; crearBolita(sigId); Toast.makeText(this@BubbleService, "Bolita #$sigId creada", Toast.LENGTH_SHORT).show() } })
             if (bubbles.size > 1) addView(Button(this@BubbleService).apply { text = "Eliminar esta bolita (#${item.id})"; setTextColor(Color.parseColor("#FF5252")); setOnClickListener { closePanel(); eliminarBolita(item) } })
         }
-        val btnMenu = texto("≡", 26f).apply { setPadding(40, 0, 10, 0); setOnClickListener { val aj = vistaAjustes.visibility == View.GONE; vistaAjustes.visibility = if (aj) View.VISIBLE else View.GONE; vistaPrincipal.visibility = if (aj) View.GONE else View.VISIBLE; setTextColor(Color.parseColor(if (aj) "#2196F3" else "#FFFFFF")) } }
-        val contenido = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(vistaPrincipal); addView(vistaAjustes) }
+                val contenido = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(vistaPrincipal); addView(vistaAjustes) }
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(contenido); layoutParams = LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.62).toInt()) }
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = fondo("#1C1C1E", 45f); setPadding(45, 35, 45, 40)
@@ -261,7 +279,12 @@ class BubbleService : Service() {
 
     override fun onDestroy() {
         closePanel()
-        bubbles.forEach { it.countRunnable?.let { r -> handler.removeCallbacks(r) }; try { wm.removeView(it.view) } catch (e: Exception) {} }
+        bubbles.forEach {
+            it.girando = false
+            it.countRunnable?.let { r -> handler.removeCallbacks(r) }
+            it.spinRunnable?.let { r -> handler.removeCallbacks(r) }
+            try { wm.removeView(it.view) } catch (e: Exception) {}
+        }
         bubbles.clear()
         super.onDestroy()
     }
