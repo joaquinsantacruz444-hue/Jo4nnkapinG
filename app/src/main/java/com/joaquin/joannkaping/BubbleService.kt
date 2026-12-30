@@ -127,7 +127,16 @@ class BubbleService : Service() {
             gravity = Gravity.TOP or Gravity.START; x = 50 + offset; y = 300 + offset
         }
         val escenaGuardada = prefs.getString("escena_bolita_$id", when (id) { 1 -> "__bajada"; 2 -> "__subida"; else -> "__ambos" })!!
-        val item = BubbleItem(id, view, params, escena = escenaGuardada)
+        val duracionGuardada = prefs.getLong("duracion_bolita_$id", 2000L)
+        val continuoGuardado = prefs.getBoolean("continuo_bolita_$id", false)
+        val bloqueadoGuardado = prefs.getBoolean("bloqueado_bolita_$id", false)
+        val item = BubbleItem(
+            id, view, params,
+            escena = escenaGuardada,
+            durationMs = duracionGuardada,
+            ejecutarHastaDetener = continuoGuardado,
+            bloqueado = bloqueadoGuardado
+        )
         mostrarPlay(item)
 
         var dx = 0; var dy = 0; var tx = 0f; var ty = 0f; var downAt = 0L
@@ -140,6 +149,9 @@ class BubbleService : Service() {
             true
         }
         wm.addView(view, params); bubbles.add(item)
+        if (bubbles.size > prefs.getInt("total_bolitas", 1)) {
+            prefs.edit().putInt("total_bolitas", bubbles.size).apply()
+        }
     }
 
     private fun eliminarBolita(item: BubbleItem) {
@@ -197,7 +209,6 @@ class BubbleService : Service() {
                     handler.postDelayed(this, 50)
                 } else if (item.finConteo == fin) {
                     item.finConteo = 0L
-                    enviarPausa(item, 0L)
                     mostrarPlay(item)
                 }
             }
@@ -208,12 +219,37 @@ class BubbleService : Service() {
         if (panel != null) { closePanel(); return }
         val vistaPrincipal = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val vistaAjustes = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
-        val checkEjecutar = CheckBox(this).apply { text = "Ejecutar hasta detener"; setTextColor(Color.WHITE); textSize = 17f; isChecked = item.ejecutarHastaDetener; setOnCheckedChangeListener { _, v -> item.ejecutarHastaDetener = v } }
+        val checkEjecutar = CheckBox(this).apply {
+            text = "Ejecutar hasta detener"; setTextColor(Color.WHITE); textSize = 17f
+            isChecked = item.ejecutarHastaDetener
+            setOnCheckedChangeListener { _, v ->
+                item.ejecutarHastaDetener = v
+                prefs.edit().putBoolean("continuo_bolita_${item.id}", v).apply()
+            }
+        }
         val labelDetener = texto("", 18f)
         fun refrescar() { labelDetener.text = "Detener: " + String.format("%.1f", item.durationMs / 1000.0).replace(".", ",") + "s" }
         refrescar()
-        val slider = SeekBar(this).apply { max = 100; progress = (item.durationMs / 100).toInt(); setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) { if (u) { item.durationMs = p * 100L; refrescar() } }; override fun onStartTrackingTouch(s: SeekBar?) {}; override fun onStopTrackingTouch(s: SeekBar?) {} }) }
-        fun cambiar(delta: Long) { item.durationMs = (item.durationMs + delta).coerceIn(0L, 10000L); slider.progress = (item.durationMs / 100).toInt(); refrescar() }
+        val slider = SeekBar(this).apply {
+            max = 100; progress = (item.durationMs / 100).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) {
+                    if (u) {
+                        item.durationMs = p * 100L
+                        prefs.edit().putLong("duracion_bolita_${item.id}", item.durationMs).apply()
+                        refrescar()
+                    }
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        fun cambiar(delta: Long) {
+            item.durationMs = (item.durationMs + delta).coerceIn(0L, 10000L)
+            slider.progress = (item.durationMs / 100).toInt()
+            prefs.edit().putLong("duracion_bolita_${item.id}", item.durationMs).apply()
+            refrescar()
+        }
         val filaDetener = fila().apply { addView(labelDetener, LinearLayout.LayoutParams(0, -2, 1f)); addView(Button(this@BubbleService).apply { text = "-"; setOnClickListener { cambiar(-100) } }); addView(Button(this@BubbleService).apply { text = "+"; setOnClickListener { cambiar(100) } }) }
         val listaImpair = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         var mostrarTodo = true
@@ -245,8 +281,7 @@ class BubbleService : Service() {
         fun pintarLista(todo: Boolean) { mostrarTodo = todo; btnTodo.setBackgroundColor(Color.parseColor(if (todo) "#2196F3" else "#333333")); btnCreados.setBackgroundColor(Color.parseColor(if (todo) "#333333" else "#2196F3")); btnTodo.setTextColor(Color.WHITE); btnCreados.setTextColor(Color.WHITE); refrescarLista() }
         btnTodo.setOnClickListener { pintarLista(true) }; btnCreados.setOnClickListener { pintarLista(false) }; pintarLista(true)
         vistaPrincipal.apply { addView(checkEjecutar); addView(filaDetener); addView(slider); addView(texto("Acción de Bolita #${item.id}", 18f)); addView(fila().apply { addView(btnTodo); addView(btnCreados) }); addView(listaImpair) }
-
-        val tamActual = (item.params.width / resources.displayMetrics.density).toInt()
+                val tamActual = (item.params.width / resources.displayMetrics.density).toInt()
         val labelDp = texto("$tamActual dp", 16f, "#AAAAAA")
         val sliderTam = SeekBar(this).apply { max = 54; progress = (tamActual - 36).coerceIn(0, 54); setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) { val dp = 36 + p; labelDp.text = "$dp dp"; prefs.edit().putInt("btn_tamano", dp).apply(); val px = (dp * resources.displayMetrics.density).toInt(); item.params.width = px; item.params.height = px; wm.updateViewLayout(item.view, item.params) }; override fun onStartTrackingTouch(s: SeekBar?) {}; override fun onStopTrackingTouch(s: SeekBar?) {} }) }
         val alphaGuardado = (item.view.alpha * 100).toInt()
@@ -256,7 +291,13 @@ class BubbleService : Service() {
             addView(fila().apply { addView(texto("Botón flotante #${item.id}", 18f), LinearLayout.LayoutParams(0, -2, 1f)); addView(texto(">", 18f)) })
             addView(fila().apply { addView(texto("Tamaño mini", 18f), LinearLayout.LayoutParams(0, -2, 1f)); addView(labelDp) }); addView(sliderTam)
             addView(fila().apply { addView(texto("Transparencia del icono", 18f), LinearLayout.LayoutParams(0, -2, 1f)); addView(labelAlpha) }); addView(sliderAlpha)
-            addView(CheckBox(this@BubbleService).apply { text = "Bloquear posición"; setTextColor(Color.WHITE); textSize = 17f; isChecked = item.bloqueado; setOnCheckedChangeListener { _, v -> item.bloqueado = v } })
+            addView(CheckBox(this@BubbleService).apply {
+                text = "Bloquear posición"; setTextColor(Color.WHITE); textSize = 17f; isChecked = item.bloqueado
+                setOnCheckedChangeListener { _, v ->
+                    item.bloqueado = v
+                    prefs.edit().putBoolean("bloqueado_bolita_${item.id}", v).apply()
+                }
+            })
             addView(Button(this@BubbleService).apply { text = "+ Crear nueva bolita"; setOnClickListener { val sigId = (bubbles.maxOfOrNull { it.id } ?: 0) + 1; crearBolita(sigId); Toast.makeText(this@BubbleService, "Bolita #$sigId creada", Toast.LENGTH_SHORT).show() } })
             if (bubbles.size > 1) addView(Button(this@BubbleService).apply { text = "Eliminar esta bolita (#${item.id})"; setTextColor(Color.parseColor("#FF5252")); setOnClickListener { closePanel(); eliminarBolita(item) } })
         }
