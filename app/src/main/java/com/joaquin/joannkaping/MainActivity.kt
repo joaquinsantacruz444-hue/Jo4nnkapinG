@@ -27,7 +27,8 @@ class MainActivity : Activity() {
     fun pantalla(titulo: String): Pair<LinearLayout, LinearLayout> {
         val raiz = LinearLayout(this); raiz.orientation = LinearLayout.VERTICAL
         raiz.setBackgroundColor(Color.parseColor("#0A0A0A")); raiz.setPadding(dp(18), dp(20), dp(18), dp(10))
-        raiz.addView(tx(titulo, 26f))
+        val header = tx(titulo, 26f).apply { setPadding(0, 0, 0, dp(10)) }
+        raiz.addView(header)
         val scroll = ScrollView(this); scroll.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
         val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
         scroll.addView(col); raiz.addView(scroll); return Pair(raiz, col)
@@ -65,8 +66,7 @@ class MainActivity : Activity() {
             }
         }
         card.addView(btn); col.addView(card)
-
-        col.addView(tx("Panel flotante", 17f).apply { setPadding(0, dp(18), 0, dp(8)) })
+                col.addView(tx("Panel flotante", 17f).apply { setPadding(0, dp(18), 0, dp(8)) })
         val totalBolitas = prefs.getInt("total_bolitas", 1)
         val filaBolitas = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (i in 1..totalBolitas) {
@@ -351,12 +351,14 @@ class MainActivity : Activity() {
     fun chips(cuerpo: LinearLayout, dir: String, clave: String, opciones: List<String>) {
         val fila = LinearLayout(this); fila.setPadding(0, dp(12), 0, dp(4)); val k = "esc_${dir}_$clave"
         for (op in opciones) {
-            val c = tx("  $op  ", 15f)
+            val c = tx(op, 14f)
+            c.gravity = Gravity.CENTER
+            c.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) }
             fun pintar() {
                 val selOp = (prefs.getString(k, "") ?: "").split(",").contains(op)
                 c.background = fondoDe(if (selOp) "#00C853" else "#2A2A2A", 12, resources.displayMetrics.density)
             }
-            pintar(); c.setPadding(dp(10), dp(7), dp(10), dp(7))
+            pintar(); c.setPadding(dp(6), dp(9), dp(6), dp(9))
             c.setOnClickListener {
                 val s = (prefs.getString(k, "") ?: "").split(",").filter { it.isNotEmpty() }.toMutableSet()
                 if (s.contains(op)) s.remove(op) else s.add(op)
