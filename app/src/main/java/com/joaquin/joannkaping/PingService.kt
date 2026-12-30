@@ -129,7 +129,8 @@ class PingService : VpnService() {
 
     private fun impairActivo() = System.currentTimeMillis() < impairUntil
     private fun ghostActivo() = System.currentTimeMillis() < ghostUntil
-        private fun cargarConfigDir(prefs: android.content.SharedPreferences, prefPrefix: String, dir: String, cfg: ConfigDir) {
+
+    private fun cargarConfigDir(prefs: android.content.SharedPreferences, prefPrefix: String, dir: String, cfg: ConfigDir) {
         cfg.retBase = prefs.getInt("${prefPrefix}${dir}_ret_base", 0).toLong()
         cfg.retVar = prefs.getInt("${prefPrefix}${dir}_ret_var", 0).toLong()
         cfg.picoProb = prefs.getInt("${prefPrefix}${dir}_ret_pico_prob", 0)
@@ -315,6 +316,7 @@ class PingService : VpnService() {
             }
         }
     }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             "STOP" -> { stopVpn(); stopSelf(); return START_NOT_STICKY }
@@ -423,7 +425,7 @@ class PingService : VpnService() {
         }
     }
 
-private fun procesarIcmp(p: ByteArray, ihl: Int, fin: Int) {
+    private fun procesarIcmp(p: ByteArray, ihl: Int, fin: Int) {
         if (fin < ihl + 8) return
         if (p[ihl].toInt() != 8) return
         val srcIp = p.copyOfRange(12, 16); val dstIp = p.copyOfRange(16, 20)
@@ -442,7 +444,8 @@ private fun procesarIcmp(p: ByteArray, ihl: Int, fin: Int) {
     private fun ipStr(ip: ByteArray) = ip.joinToString(".") { (it.toInt() and 0xFF).toString() }
     private fun puerto(p: ByteArray, o: Int) =
         ((p[o].toInt() and 0xFF) shl 8) or (p[o + 1].toInt() and 0xFF)
-            private fun procesarUdp(p: ByteArray, ihl: Int, fin: Int) {
+
+    private fun procesarUdp(p: ByteArray, ihl: Int, fin: Int) {
         if (fin < ihl + 8) return
         val srcIp = p.copyOfRange(12, 16); val dstIp = p.copyOfRange(16, 20)
         val srcPort = puerto(p, ihl); val dstPort = puerto(p, ihl + 2)
@@ -526,7 +529,7 @@ private fun procesarIcmp(p: ByteArray, ihl: Int, fin: Int) {
                 val s = sesion
                 thread {
                     try {
-protect(s.socket)
+                        protect(s.socket)
                         s.socket.tcpNoDelay = true
                         s.socket.connect(InetSocketAddress(InetAddress.getByAddress(dstIp), dstPort), 10000)
                         s.conectado = true
@@ -596,8 +599,9 @@ protect(s.socket)
             enviarTcp(sesion, 0x10, ByteArray(0))
             try { sesion.socket.shutdownOutput() } catch (e: Exception) {}
         }
-        }
-            private fun enviarTcp(s: TcpSesion, flags: Int, datos: ByteArray) {
+    }
+
+    private fun enviarTcp(s: TcpSesion, flags: Int, datos: ByteArray) {
         val seq = if (flags and 0x02 != 0) s.serverSeq else s.serverNext
         escribir(armarTcp(s.dstIp, s.srcIp, s.dstPort, s.srcPort, seq, s.clientSeq, flags, datos))
     }
