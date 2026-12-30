@@ -25,19 +25,15 @@ import kotlin.random.Random
 class PingService : VpnService() {
     private var vpnInterface: ParcelFileDescriptor? = null
     private val running = AtomicBoolean(false)
-
     @Volatile private var pausaSubidaHasta = 0L
     @Volatile private var pausaBajadaHasta = 0L
     @Volatile private var impairUntil = 0L
     @Volatile private var impairInicio = 0L
     @Volatile private var ghostUntil = 0L
-    private val soltandoGhost = AtomicBoolean(false)
-    private val ghostGen = AtomicInteger(0)
-
+    @Volatile private var soltandoGhost = false
     private val colaGhost = ConcurrentLinkedQueue<() -> Unit>()
     private val maxPaquetesGhost = 25
     private val pausaSaltitoMs = 45L
-
     private var salida: FileOutputStream? = null
     private val candadoSalida = Any()
     private val udpSesiones = ConcurrentHashMap<String, DatagramSocket>()
@@ -68,8 +64,6 @@ class PingService : VpnService() {
         @Volatile var dupProb = 0
         @Volatile var cicloActivoMs = 0L
         @Volatile var cicloDescansoMs = 0L
-        @Volatile var retenerUdp = false
-        @Volatile var buferMax = 85
         @Volatile var protocolos: Set<String> = emptySet()
         @Volatile var ipFiltro = ""
         @Volatile var puertoMin = 0
@@ -151,13 +145,6 @@ class PingService : VpnService() {
         cfg.dupProb = prefs.getInt("${prefPrefix}${dir}_reo_duplicacion", 0)
         cfg.cicloActivoMs = prefs.getInt("${prefPrefix}${dir}_ciclo_activo", 0) * 1000L
         cfg.cicloDescansoMs = prefs.getInt("${prefPrefix}${dir}_ciclo_descanso", 0) * 1000L
-        cfg.retenerUdp = prefs.getBoolean("${prefPrefix}${dir}_retener_udp", false)
-        val buferStr = prefs.getString("${prefPrefix}${dir}_bufer", "") ?: ""
-        cfg.buferMax = when {
-            buferStr.contains("Pequeña") -> 25
-            buferStr.contains("Grande") -> 180
-            else -> 85
-        }
         val protStr = prefs.getString("${prefPrefix}${dir}_protocolo", "") ?: ""
         cfg.protocolos = protStr.split(",").map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet()
         cfg.ipFiltro = (prefs.getString("${prefPrefix}${dir}_ip", "") ?: "").trim()
@@ -268,20 +255,30 @@ class PingService : VpnService() {
         return impairActivo() && enFaseActivaCiclo(cfg, ahora) && cfg.dupProb > 0 &&
                 coincideFiltro(cfg, proto, ipRemota, puerto, tamano) && Random.nextInt(100) < cfg.dupProb
     }
-        private fun retenerPorEscenaActivo(ipDstStr: String, dstPort: Int, tamano: Int): Boolean {
-        return impairActivo() && cfgSubida.retenerUdp &&
-                enFaseActivaCiclo(cfgSubida, System.currentTimeMillis()) &&
-                coincideFiltro(cfgSubida, "UDP", ipDstStr, dstPort, tamano)
+        private fun debeRetenerPaquete(bArr: ByteArray): Boolean {
+        if (!running.get()) return false
+        if (bArr.size < 20) return false
+        val version = (bArr[0].toInt() shr 4) and 0x0F
+        if (version != 4) return false
+        val longitudCabeceraIp = (bArr[0].toInt() and 0x0F) * 4
+        if (bArr.size < longitudCabeceraIp + 8) return false
+        val protocolo = bArr[9].toInt() and 0xFF
+        if (protocolo != 17) return false
+        val puertoDestino =
+            ((bArr[longitudCabeceraIp + 2].toInt() and 0xFF) shl 8) or
+             (bArr[longitudCabeceraIp + 3].toInt() and 0xFF)
+        if (puertoDestino == 53) return false
+        if (bArr.size < 55) return false
+        return true
     }
 
     private fun soltarGhost() {
         ghostUntil = 0L
-        if (colaGhost.isEmpty()) return
-        if (!soltandoGhost.compareAndSet(false, true)) return
-        val gen = ghostGen.get()
+        if (soltandoGhost || colaGhost.isEmpty()) return
+        soltandoGhost = true
         thread {
             try {
-                while (running.get() && gen == ghostGen.get()) {
+                while (running.get()) {
                     val accion = colaGhost.poll() ?: break
                     try { accion() } catch (e: Exception) {}
                     if (colaGhost.isNotEmpty()) {
@@ -289,10 +286,7 @@ class PingService : VpnService() {
                     }
                 }
             } finally {
-                soltandoGhost.set(false)
-                if (running.get() && colaGhost.isNotEmpty() && !ghostActivo() && !impairActivo()) {
-                    soltarGhost()
-                }
+                soltandoGhost = false
             }
         }
     }
@@ -312,7 +306,7 @@ class PingService : VpnService() {
                         "__bajada" -> pausaBajadaHasta = 0L
                         "__ambos" -> { pausaSubidaHasta = 0L; pausaBajadaHasta = 0L }
                         "__ghost" -> soltarGhost()
-                        else -> { impairUntil = 0L; if (!ghostActivo()) soltarGhost() }
+                        else -> impairUntil = 0L
                     }
                     return START_STICKY
                 }
@@ -323,11 +317,13 @@ class PingService : VpnService() {
                     "__bajada" -> pausaBajadaHasta = fin
                     "__ambos" -> { pausaSubidaHasta = fin; pausaBajadaHasta = fin }
                     "__ghost" -> {
-                        ghostGen.incrementAndGet()
                         colaGhost.clear()
+                        soltandoGhost = false
                         ghostUntil = fin
                         Handler(Looper.getMainLooper()).postDelayed({
-                            if (ghostUntil == fin) soltarGhost()
+                            if (System.currentTimeMillis() >= ghostUntil && ghostUntil > 0L) {
+                                soltarGhost()
+                            }
                         }, ms + 20L)
                     }
                     else -> {
@@ -339,9 +335,6 @@ class PingService : VpnService() {
                         cargarConfigDir(prefs, prefPrefix, "bajada", cfgBajada)
                         impairInicio = now
                         impairUntil = fin
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            if (impairUntil == fin && !ghostActivo()) soltarGhost()
-                        }, ms + 20L)
                         Handler(Looper.getMainLooper()).post {
                             Toast.makeText(this,
                                 "$nombreReal subida:${cfgSubida.retBase}ms/${cfgSubida.perAleatoria}% bajada:${cfgBajada.retBase}ms/${cfgBajada.perAleatoria}%",
@@ -384,23 +377,6 @@ class PingService : VpnService() {
             if (length <= 0) continue
             procesar(buffer.copyOf(length))
         }
-    }
-
-    private fun debeRetenerPaquete(bArr: ByteArray, fin: Int): Boolean {
-        if (!running.get()) return false
-        if (fin < 20) return false
-        val version = (bArr[0].toInt() shr 4) and 0x0F
-        if (version != 4) return false
-        val longitudCabeceraIp = (bArr[0].toInt() and 0x0F) * 4
-        if (fin < longitudCabeceraIp + 8) return false
-        val protocolo = bArr[9].toInt() and 0xFF
-        if (protocolo != 17) return false
-        val puertoDestino =
-            ((bArr[longitudCabeceraIp + 2].toInt() and 0xFF) shl 8) or
-             (bArr[longitudCabeceraIp + 3].toInt() and 0xFF)
-        if (puertoDestino == 53) return false
-        if (fin < 55) return false
-        return true
     }
 
     private fun procesar(p: ByteArray) {
@@ -471,18 +447,15 @@ class PingService : VpnService() {
             try { s.send(DatagramPacket(datos, datos.size, InetAddress.getByAddress(dstIp), dstPort)) }
             catch (e: Exception) {}
         }
-        val retenerPorEscena = retenerPorEscenaActivo(ipDstStr, dstPort, datos.size)
-        val limiteCola = if (retenerPorEscena) cfgSubida.buferMax else maxPaquetesGhost
-
-        if (debeRetenerPaquete(p, fin)) {
-            if (ghostActivo() || retenerPorEscena || soltandoGhost.get()) {
-                while (colaGhost.size >= limiteCola) colaGhost.poll()
+        if (debeRetenerPaquete(p)) {
+            if (ghostActivo() || soltandoGhost) {
+                if (colaGhost.size >= maxPaquetesGhost) {
+                    colaGhost.poll()
+                }
                 colaGhost.add(enviar)
                 return
             }
         }
-        if (colaGhost.isNotEmpty() && !ghostActivo() && !retenerPorEscena) soltarGhost()
-
         val retraso = if (dstPort == 53) 0L else calcularRetraso(cfgSubida, pausaSubidaHasta, "UDP", ipDstStr, dstPort, datos.size)
         if (retraso > 0) colaSubida.encolar(retraso) { enviar() } else enviar()
         if (dstPort != 53 && debeDuplicar(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)) enviar()
@@ -656,8 +629,7 @@ class PingService : VpnService() {
         pausaBajadaHasta = 0L
         impairUntil = 0L
         ghostUntil = 0L
-        ghostGen.incrementAndGet()
-        soltandoGhost.set(false)
+        soltandoGhost = false
         colaGhost.clear()
         colaSubida.limpiar()
         colaBajada.limpiar()
