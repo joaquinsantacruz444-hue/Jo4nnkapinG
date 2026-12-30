@@ -34,8 +34,8 @@ class PingService : VpnService() {
     @Volatile private var soltandoGhost = false
 
     private val colaGhost = ConcurrentLinkedQueue<() -> Unit>()
-    private val maxPaquetesGhost = 85
-    private val pausaSaltitoMs = 15L
+    private val maxPaquetesGhost = 25
+    private val pausaSaltitoMs = 45L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val finGhostRunnable = Runnable {
@@ -148,50 +148,50 @@ class PingService : VpnService() {
     private fun impairActivo() = System.currentTimeMillis() < impairUntil
     private fun ghostActivo() = System.currentTimeMillis() < ghostUntil
 
-    private fun cargarConfigDir(prefs: android.content.SharedPreferences, dir: String, cfg: ConfigDir) {
-        cfg.retBase = prefs.getInt("esc_${dir}_ret_base", 0).toLong()
-        cfg.retVar = prefs.getInt("esc_${dir}_ret_var", 0).toLong()
-        cfg.picoProb = prefs.getInt("esc_${dir}_ret_pico_prob", 0)
-        cfg.picoDur = prefs.getInt("esc_${dir}_ret_pico_dur", 0).toLong()
+    private fun cargarConfigDir(prefs: android.content.SharedPreferences, prefPrefix: String, dir: String, cfg: ConfigDir) {
+        cfg.retBase = prefs.getInt("${prefPrefix}${dir}_ret_base", 0).toLong()
+        cfg.retVar = prefs.getInt("${prefPrefix}${dir}_ret_var", 0).toLong()
+        cfg.picoProb = prefs.getInt("${prefPrefix}${dir}_ret_pico_prob", 0)
+        cfg.picoDur = prefs.getInt("${prefPrefix}${dir}_ret_pico_dur", 0).toLong()
         cfg.picoHasta = 0L
 
-        cfg.perAleatoria = prefs.getInt("esc_${dir}_per_aleatoria", 0)
-        cfg.perConsecutiva = prefs.getInt("esc_${dir}_per_consecutiva", 0)
-        cfg.perDuracion = prefs.getInt("esc_${dir}_per_duracion", 0).toLong()
+        cfg.perAleatoria = prefs.getInt("${prefPrefix}${dir}_per_aleatoria", 0)
+        cfg.perConsecutiva = prefs.getInt("${prefPrefix}${dir}_per_consecutiva", 0)
+        cfg.perDuracion = prefs.getInt("${prefPrefix}${dir}_per_duracion", 0).toLong()
         cfg.perHasta = 0L
-        cfg.perPaso = prefs.getInt("esc_${dir}_per_paso", 0)
+        cfg.perPaso = prefs.getInt("${prefPrefix}${dir}_per_paso", 0)
         cfg.contadorPaso.set(0)
 
-        cfg.pauProb = prefs.getInt("esc_${dir}_pau_prob", 0)
-        cfg.pauDuracion = prefs.getInt("esc_${dir}_pau_duracion", 0).toLong()
+        cfg.pauProb = prefs.getInt("${prefPrefix}${dir}_pau_prob", 0)
+        cfg.pauDuracion = prefs.getInt("${prefPrefix}${dir}_pau_duracion", 0).toLong()
         cfg.pauHasta = 0L
 
-        cfg.velLimiteKbps = prefs.getInt("esc_${dir}_vel_limite", 0).toLong()
-        cfg.velColaMs = prefs.getInt("esc_${dir}_vel_cola", 0).toLong()
-        cfg.velCongestion = prefs.getInt("esc_${dir}_vel_congestion", 0)
+        cfg.velLimiteKbps = prefs.getInt("${prefPrefix}${dir}_vel_limite", 0).toLong()
+        cfg.velColaMs = prefs.getInt("${prefPrefix}${dir}_vel_cola", 0).toLong()
+        cfg.velCongestion = prefs.getInt("${prefPrefix}${dir}_vel_congestion", 0)
         cfg.ventanaTiempo.set(0L)
         cfg.bytesVentana.set(0L)
 
-        cfg.reoProb = prefs.getInt("esc_${dir}_reo_prob", 0)
-        cfg.reoVentana = prefs.getInt("esc_${dir}_reo_ventana", 0)
-        cfg.dupProb = prefs.getInt("esc_${dir}_reo_duplicacion", 0)
+        cfg.reoProb = prefs.getInt("${prefPrefix}${dir}_reo_prob", 0)
+        cfg.reoVentana = prefs.getInt("${prefPrefix}${dir}_reo_ventana", 0)
+        cfg.dupProb = prefs.getInt("${prefPrefix}${dir}_reo_duplicacion", 0)
 
-        cfg.cicloActivoMs = prefs.getInt("esc_${dir}_ciclo_activo", 0) * 1000L
-        cfg.cicloDescansoMs = prefs.getInt("esc_${dir}_ciclo_descanso", 0) * 1000L
+        cfg.cicloActivoMs = prefs.getInt("${prefPrefix}${dir}_ciclo_activo", 0) * 1000L
+        cfg.cicloDescansoMs = prefs.getInt("${prefPrefix}${dir}_ciclo_descanso", 0) * 1000L
 
-        cfg.retenerUdp = prefs.getBoolean("esc_${dir}_retener_udp", false)
-        val buferStr = prefs.getString("esc_${dir}_bufer", "") ?: ""
+        cfg.retenerUdp = prefs.getBoolean("${prefPrefix}${dir}_retener_udp", false)
+        val buferStr = prefs.getString("${prefPrefix}${dir}_bufer", "") ?: ""
         cfg.buferMax = when {
             buferStr.contains("Pequeña") -> 25
             buferStr.contains("Grande") -> 180
             else -> 85
         }
 
-        val protStr = prefs.getString("esc_${dir}_protocolo", "") ?: ""
+        val protStr = prefs.getString("${prefPrefix}${dir}_protocolo", "") ?: ""
         cfg.protocolos = protStr.split(",").map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet()
-        cfg.ipFiltro = (prefs.getString("esc_${dir}_ip", "") ?: "").trim()
+        cfg.ipFiltro = (prefs.getString("${prefPrefix}${dir}_ip", "") ?: "").trim()
 
-        val pStr = (prefs.getString("esc_${dir}_puerto", "") ?: "").trim()
+        val pStr = (prefs.getString("${prefPrefix}${dir}_puerto", "") ?: "").trim()
         if (pStr.contains("-")) {
             val partes = pStr.split("-")
             cfg.puertoMin = partes.getOrNull(0)?.trim()?.toIntOrNull() ?: 0
@@ -202,11 +202,11 @@ class PingService : VpnService() {
             cfg.puertoMax = pUnico ?: 65535
         }
 
-        val tMin = prefs.getInt("esc_${dir}_tam_min", 0)
-        val tMax = prefs.getInt("esc_${dir}_tam_max", 0)
+        val tMin = prefs.getInt("${prefPrefix}${dir}_tam_min", 0)
+        val tMax = prefs.getInt("${prefPrefix}${dir}_tam_max", 0)
         cfg.tamMin = tMin
         cfg.tamMax = if (tMax > 0) tMax else 65535
-        cfg.modoExcepto = prefs.getBoolean("esc_${dir}_modo_excepto", false)
+        cfg.modoExcepto = prefs.getBoolean("${prefPrefix}${dir}_modo_excepto", false)
     }
 
     private fun enFaseActivaCiclo(cfg: ConfigDir, ahora: Long): Boolean {
@@ -375,14 +375,18 @@ class PingService : VpnService() {
                         mainHandler.postDelayed(finGhostRunnable, ms + 20L)
                     }
                     else -> {
-                        cargarConfigDir(prefs, "subida", cfgSubida)
-                        cargarConfigDir(prefs, "bajada", cfgBajada)
+                        val nombreReal = escena.removePrefix("custom:")
+                        val prefPrefix = if (prefs.contains("esc_${nombreReal}_subida_ret_base") ||
+                            prefs.contains("esc_${nombreReal}_bajada_ret_base") ||
+                            prefs.contains("esc_${nombreReal}_desc")) "esc_${nombreReal}_" else "esc_"
+                        cargarConfigDir(prefs, prefPrefix, "subida", cfgSubida)
+                        cargarConfigDir(prefs, prefPrefix, "bajada", cfgBajada)
                         impairInicio = now
                         impairUntil = fin
                         mainHandler.post {
                             Toast.makeText(
                                 this,
-                                "$escena | S:${cfgSubida.retBase}ms/${cfgSubida.perAleatoria}% B:${cfgBajada.retBase}ms/${cfgBajada.perAleatoria}%",
+                                "$nombreReal | S:${cfgSubida.retBase}ms/${cfgSubida.perAleatoria}% B:${cfgBajada.retBase}ms/${cfgBajada.perAleatoria}%",
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -500,7 +504,7 @@ class PingService : VpnService() {
                 coincideFiltro(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)
         val limiteCola = if (retenerPorEscena) cfgSubida.buferMax else maxPaquetesGhost
 
-        if (dstPort != 53 && datos.size >= 68) {
+        if (dstPort != 53 && datos.size >= 55) {
             if (ghostActivo() || retenerPorEscena) {
                 if (colaGhost.size >= limiteCola) {
                     colaGhost.poll()
