@@ -27,10 +27,18 @@ class PingService : VpnService() {
     @Volatile private var pausaBajadaHasta = 0L
     @Volatile private var impairUntil = 0L
     @Volatile private var ghostUntil = 0L
-    @Volatile private var soltandoGhost = false
+
     private val colaGhost = ConcurrentLinkedQueue<() -> Unit>()
     private val maxPaquetesGhost = 25
     private val pausaSaltitoMs = 45L
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val finGhostRunnable = Runnable {
+        if (ghostUntil > 0L && System.currentTimeMillis() >= ghostUntil) {
+            soltarGhost()
+        }
+    }
+
     private var salida: FileOutputStream? = null
     private val candadoSalida = Any()
     private val udpSesiones = ConcurrentHashMap<String, DatagramSocket>()
@@ -43,30 +51,41 @@ class PingService : VpnService() {
     private class ColaOrdenada {
         private val cola = LinkedBlockingQueue<Pair<Long, () -> Unit>>()
         @Volatile private var activa = false
+        private var hilo: Thread? = null
+
         fun iniciar() {
             if (activa) return
             activa = true
-            thread {
+            hilo = thread {
                 while (activa) {
                     try {
                         val (cuando, accion) = cola.take()
                         val falta = cuando - System.currentTimeMillis()
                         if (falta > 0) Thread.sleep(falta)
-                        accion()
+                        if (activa) accion()
+                    } catch (e: InterruptedException) {
+                        break
                     } catch (e: Exception) {}
                 }
             }
         }
+
         fun encolar(retrasoMs: Long, accion: () -> Unit) {
             iniciar()
             cola.put(System.currentTimeMillis() + retrasoMs to accion)
         }
-        fun limpiar() { cola.clear() }
+
+        fun limpiar() {
+            activa = false
+            cola.clear()
+            hilo?.interrupt()
+            hilo = null
+        }
     }
+
     private val colaSubida = ColaOrdenada()
     private val colaBajada = ColaOrdenada()
-
-    class TcpSesion(
+        class TcpSesion(
         val srcIp: ByteArray, val dstIp: ByteArray,
         val srcPort: Int, val dstPort: Int,
         var clientSeq: Long
@@ -84,19 +103,24 @@ class PingService : VpnService() {
 
     private fun soltarGhost() {
         ghostUntil = 0L
-        if (soltandoGhost || colaGhost.isEmpty()) return
-        soltandoGhost = true
+        mainHandler.removeCallbacks(finGhostRunnable)
+        if (colaGhost.isEmpty()) return
+
+        val lote = mutableListOf<() -> Unit>()
+        while (true) {
+            val accion = colaGhost.poll() ?: break
+            lote.add(accion)
+        }
+
+        if (lote.isEmpty()) return
+
         thread {
-            try {
-                while (running.get()) {
-                    val accion = colaGhost.poll() ?: break
-                    try { accion() } catch (e: Exception) {}
-                    if (colaGhost.isNotEmpty()) {
-                        try { Thread.sleep(pausaSaltitoMs) } catch (e: Exception) {}
-                    }
+            for (i in lote.indices) {
+                if (!running.get()) break
+                try { lote[i]() } catch (e: Exception) {}
+                if (i < lote.lastIndex) {
+                    try { Thread.sleep(pausaSaltitoMs) } catch (e: Exception) {}
                 }
-            } finally {
-                soltandoGhost = false
             }
         }
     }
@@ -156,14 +180,10 @@ class PingService : VpnService() {
                         pausaBajadaHasta = fin
                     }
                     "__ghost" -> {
+                        mainHandler.removeCallbacks(finGhostRunnable)
                         colaGhost.clear()
-                        soltandoGhost = false
                         ghostUntil = fin
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            if (System.currentTimeMillis() >= ghostUntil && ghostUntil > 0L) {
-                                soltarGhost()
-                            }
-                        }, ms + 20L)
+                        mainHandler.postDelayed(finGhostRunnable, ms + 20L)
                     }
                     else -> {
                         retardoSubida = prefs.getInt("esc_subida_ret_base", 0).toLong()
@@ -171,10 +191,12 @@ class PingService : VpnService() {
                         perdidaSubida = prefs.getInt("esc_subida_per_aleatoria", 0).toLong()
                         perdidaBajada = prefs.getInt("esc_bajada_per_aleatoria", 0).toLong()
                         impairUntil = fin
-                        Handler(Looper.getMainLooper()).post {
-                            Toast.makeText(this,
+                        mainHandler.post {
+                            Toast.makeText(
+                                this,
                                 "$escena subida:${retardoSubida}ms/${perdidaSubida}% bajada:${retardoBajada}ms/${perdidaBajada}%",
-                                Toast.LENGTH_LONG).show()
+                                Toast.LENGTH_LONG
+                            ).show()
                         }
                     }
                 }
@@ -280,15 +302,11 @@ class PingService : VpnService() {
             catch (e: Exception) {}
         }
 
-        // Deja pasar DNS (53) y paquetes UDP pequeños (< 55 bytes) para mantener viva la conexión
         if (dstPort != 53 && datos.size >= 55) {
             if (ghostActivo()) {
                 if (colaGhost.size >= maxPaquetesGhost) {
                     colaGhost.poll()
                 }
-                colaGhost.add(enviar)
-                return
-            } else if (soltandoGhost) {
                 colaGhost.add(enviar)
                 return
             }
@@ -460,7 +478,7 @@ class PingService : VpnService() {
 
     private fun stopVpn() {
         running.set(false); pausaSubidaHasta = 0L; pausaBajadaHasta = 0L; impairUntil = 0L; ghostUntil = 0L
-        soltandoGhost = false
+        mainHandler.removeCallbacks(finGhostRunnable)
         colaGhost.clear(); colaSubida.limpiar(); colaBajada.limpiar()
         for (s in udpSesiones.values) try { s.close() } catch (e: Exception) {}
         for (s in tcpSesiones.values) try { s.socket.close() } catch (e: Exception) {}
