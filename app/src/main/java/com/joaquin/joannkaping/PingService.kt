@@ -114,7 +114,8 @@ class PingService : VpnService() {
 
     private val colaSubida = ColaOrdenada()
     private val colaBajada = ColaOrdenada()
-        class TcpSesion(
+
+    class TcpSesion(
         val srcIp: ByteArray, val dstIp: ByteArray,
         val srcPort: Int, val dstPort: Int,
         var clientSeq: Long
@@ -129,8 +130,7 @@ class PingService : VpnService() {
 
     private fun impairActivo() = System.currentTimeMillis() < impairUntil
     private fun ghostActivo() = System.currentTimeMillis() < ghostUntil
-
-    private fun cargarConfigDir(prefs: android.content.SharedPreferences, prefPrefix: String, dir: String, cfg: ConfigDir) {
+        private fun cargarConfigDir(prefs: android.content.SharedPreferences, prefPrefix: String, dir: String, cfg: ConfigDir) {
         cfg.retBase = prefs.getInt("${prefPrefix}${dir}_ret_base", 0).toLong()
         cfg.retVar = prefs.getInt("${prefPrefix}${dir}_ret_var", 0).toLong()
         cfg.picoProb = prefs.getInt("${prefPrefix}${dir}_ret_pico_prob", 0)
@@ -212,7 +212,8 @@ class PingService : VpnService() {
         val coincide = okProto && okIp && okPuerto && okTam
         return if (cfg.modoExcepto) !coincide else coincide
     }
-        private fun evaluarPerdida(cfg: ConfigDir, proto: String, ipRemota: String, puerto: Int, tamano: Int): Boolean {
+
+    private fun evaluarPerdida(cfg: ConfigDir, proto: String, ipRemota: String, puerto: Int, tamano: Int): Boolean {
         val ahora = System.currentTimeMillis()
         if (!impairActivo() || !enFaseActivaCiclo(cfg, ahora) || !coincideFiltro(cfg, proto, ipRemota, puerto, tamano)) {
             return false
@@ -249,8 +250,7 @@ class PingService : VpnService() {
         }
         return false
     }
-
-    private fun calcularRetraso(cfg: ConfigDir, pausaHasta: Long, proto: String, ipRemota: String, puerto: Int, tamano: Int): Long {
+        private fun calcularRetraso(cfg: ConfigDir, pausaHasta: Long, proto: String, ipRemota: String, puerto: Int, tamano: Int): Long {
         val ahora = System.currentTimeMillis()
         val falta = pausaHasta - ahora
         val dePausa = if (falta > 0) falta else 0L
@@ -412,6 +412,29 @@ class PingService : VpnService() {
         }
     }
 
+    private fun debeRetenerPaquete(bArr: ByteArray): Boolean {
+        if (!running.get()) return false
+        if (bArr.size < 20) return false
+
+        val version = (bArr[0].toInt() shr 4) and 0x0F
+        if (version != 4) return false
+
+        val longitudCabeceraIp = (bArr[0].toInt() and 0x0F) * 4
+        if (bArr.size < longitudCabeceraIp + 8) return false
+
+        val protocolo = bArr[9].toInt() and 0xFF
+        if (protocolo != 17) return false
+
+        val puertoDestino =
+            ((bArr[longitudCabeceraIp + 2].toInt() and 0xFF) shl 8) or
+             (bArr[longitudCabeceraIp + 3].toInt() and 0xFF)
+
+        if (puertoDestino == 53) return false
+        if (bArr.size < 55) return false
+
+        return true
+    }
+
     private fun procesar(p: ByteArray) {
         if (p.size < 20) return
         if (((p[0].toInt() shr 4) and 0xF) != 4) return
@@ -488,7 +511,7 @@ class PingService : VpnService() {
                 coincideFiltro(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)
         val limiteCola = if (retenerPorEscena) cfgSubida.buferMax else maxPaquetesGhost
 
-        if (dstPort != 53 && datos.size >= 55) {
+        if (debeRetenerPaquete(p)) {
             if (ghostActivo() || retenerPorEscena) {
                 if (colaGhost.size >= limiteCola) {
                     colaGhost.poll()
@@ -496,6 +519,9 @@ class PingService : VpnService() {
                 colaGhost.add(enviar)
                 return
             } else if (soltandoGhost) {
+                if (colaGhost.size >= limiteCola) {
+                    colaGhost.poll()
+                }
                 colaGhost.add(enviar)
                 return
             }
@@ -670,16 +696,20 @@ class PingService : VpnService() {
     }
 
     private fun stopVpn() {
-        running.set(false); pausaSubidaHasta = 0L; pausaBajadaHasta = 0L; impairUntil = 0L; ghostUntil = 0L
+        running.set(false)
+        pausaSubidaHasta = 0L
+        pausaBajadaHasta = 0L
+        impairUntil = 0L
+        ghostUntil = 0L
         soltandoGhost = false
-        colaGhost.clear(); colaSubida.limpiar(); colaBajada.limpiar()
-        for (s in udpSesiones.values) try { s.close() } catch (e: Exception) {}
-        for (s in tcpSesiones.values) try { s.socket.close() } catch (e: Exception) {}
-        udpSesiones.clear(); tcpSesiones.clear()
+        colaGhost.clear()
+        colaSubida.limpiar()
+        colaBajada.limpiar()
+        udpSesiones.values.forEach { try { it.close() } catch (e: Exception) {} }
+        udpSesiones.clear()
+        tcpSesiones.values.forEach { try { it.socket.close() } catch (e: Exception) {} }
+        tcpSesiones.clear()
         try { vpnInterface?.close() } catch (e: Exception) {}
         vpnInterface = null
     }
-
-    override fun onRevoke() { stopVpn(); super.onRevoke() }
-    override fun onDestroy() { stopVpn(); super.onDestroy() }
 }
