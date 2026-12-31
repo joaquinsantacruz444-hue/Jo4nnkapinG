@@ -27,16 +27,12 @@ class MainActivity : Activity() {
     fun pantalla(titulo: String): Pair<LinearLayout, LinearLayout> {
         val raiz = LinearLayout(this); raiz.orientation = LinearLayout.VERTICAL
         raiz.setBackgroundColor(Color.parseColor("#0A0A0A")); raiz.setPadding(dp(18), dp(20), dp(18), dp(10))
-        val header = tx(titulo, 26f).apply { setPadding(0, 0, 0, dp(10)) }
-        raiz.addView(header)
+        raiz.addView(tx(titulo, 26f))
         val scroll = ScrollView(this); scroll.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
         val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
         scroll.addView(col); raiz.addView(scroll); return Pair(raiz, col)
     }
-
     override fun onCreate(b: Bundle?) { super.onCreate(b); inicio() }
-    override fun onResume() { super.onResume(); inicio() }
-
     fun sel(): MutableSet<String> = HashSet(prefs.getStringSet("apps", emptySet()) ?: emptySet())
     fun nombreDe(p: String) = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(p, 0)).toString() } catch (e: Exception) { p }
     fun encendido() = prefs.getBoolean("vpn_activa", false)
@@ -56,7 +52,7 @@ class MainActivity : Activity() {
         btn.layoutParams = LinearLayout.LayoutParams(-1, dp(56))
         btn.setOnClickListener {
             if (encendido()) {
-                stopService(Intent(this, PingService::class.java).setAction("STOP"))
+                stopService(Intent(this, PingService::class.java))
                 stopService(Intent(this, BubbleService::class.java))
                 prefs.edit().putBoolean("vpn_activa", false).apply()
                 Toast.makeText(this, "VPN y burbuja apagados", Toast.LENGTH_SHORT).show()
@@ -66,58 +62,10 @@ class MainActivity : Activity() {
             }
         }
         card.addView(btn); col.addView(card)
-                col.addView(tx("Panel flotante", 17f).apply { setPadding(0, dp(18), 0, dp(8)) })
-        val totalBolitas = prefs.getInt("total_bolitas", 1)
-        val filaBolitas = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (i in 1..totalBolitas) {
-            val chip = tx("  Botón flotante $i  ", 15f).apply {
-                background = fondoDe("#1E90FF", 20, resources.displayMetrics.density)
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-                layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) }
-                setOnClickListener {
-                    if (encendido()) {
-                        startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                            action = "ADD_BUBBLE"; putExtra("BUBBLE_ID", i)
-                        })
-                    }
-                    personalizar(0)
-                }
-            }
-            filaBolitas.addView(chip)
-        }
-        filaBolitas.addView(tx("  +  ", 16f).apply {
-            background = fondoDe("#2A2A2A", 20, resources.displayMetrics.density)
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) }
-            setOnClickListener {
-                val nuevo = totalBolitas + 1
-                prefs.edit().putInt("total_bolitas", nuevo).apply()
-                if (encendido()) {
-                    startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                        action = "ADD_BUBBLE"; putExtra("BUBBLE_ID", nuevo)
-                    })
-                }
-                Toast.makeText(this@MainActivity, "Botón flotante $nuevo agregado", Toast.LENGTH_SHORT).show()
-                inicio()
-            }
+        col.addView(tx("Panel flotante", 17f).apply { setPadding(0, dp(18), 0, 0) })
+        col.addView(tx("  Botón flotante 1  ", 15f).apply {
+            background = fondoDe("#1E90FF", 20, resources.displayMetrics.density); setPadding(dp(12), dp(6), dp(12), dp(6))
         })
-        if (totalBolitas > 1) {
-            filaBolitas.addView(tx("  −  ", 16f, Color.parseColor("#FF5252")).apply {
-                background = fondoDe("#2A2A2A", 20, resources.displayMetrics.density)
-                setPadding(dp(14), dp(6), dp(14), dp(6))
-                setOnClickListener {
-                    if (encendido()) {
-                        startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                            action = "REMOVE_BUBBLE"; putExtra("BUBBLE_ID", totalBolitas)
-                        })
-                    }
-                    prefs.edit().putInt("total_bolitas", totalBolitas - 1).apply()
-                    inicio()
-                }
-            })
-        }
-        col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(filaBolitas) })
-
         col.addView(tx("Utilidades", 22f).apply { setPadding(0, dp(22), 0, 0) })
         val util = tarjeta()
         util.addView(tx("Personalización avanzada", 17f))
@@ -222,7 +170,7 @@ class MainActivity : Activity() {
             chk.setOnCheckedChangeListener { _, v -> prefs.edit().putBoolean(clave, v).apply(); refrescarPreview() }
             col.addView(chk)
         }
-        val colores = listOf("#FFFFFF", "#37474F", "#2196F3", "#00C853", "#F44336", "#FF9800",
+                val colores = listOf("#FFFFFF", "#37474F", "#2196F3", "#00C853", "#F44336", "#FF9800",
             "#AB47BC", "#4FC3F7", "#9E9E9E", "#FF1744", "#000000", "#FFEB3B")
         when (tab) {
             0 -> {
@@ -277,7 +225,8 @@ class MainActivity : Activity() {
             .apply { setPadding(0, dp(24), 0, dp(24)) })
         setContentView(raiz)
     }
-        fun apps() {
+
+    fun apps() {
         val (raiz, col) = pantalla("←  Apps de destino")
         raiz.getChildAt(0).setOnClickListener { inicio() }
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -315,15 +264,15 @@ class MainActivity : Activity() {
         opcion("__subida", "Bloqueo subida", "Congela solo tu subida...", "Joannka Ping")
         opcion("__bajada", "Bloqueo bajada", "Congela solo tu bajada...", "Joannka Ping")
         opcion("__ambos", "Bloqueo ambos", "Congela subida y bajada...", "Joannka Ping")
-        opcion("__ghost", "Ghost Mode", "Desincroniza posición por pulsos...", "Joannka Ping")
+        opcion("__ghost", "Ghost Mode (Saltitos)", "Retiene posición y libera en saltitos...", "Joannka Ping")
+        opcion("__ghost_pulsos", "Ghost Mode (Pulsos)", "Desincroniza posición por pulsos...", "Joannka Ping")
         val nombreEsc = prefs.getString("escena_nombre", "") ?: ""
         if (nombreEsc.isNotEmpty()) opcion(nombreEsc, nombreEsc, prefs.getString("escena_desc", "") ?: "", "Creados por ti")
         val crear = Button(this); crear.text = "+  Crear Impair"; crear.textSize = 17f
         crear.setOnClickListener { crear() }; col.addView(crear)
         raiz.addView(barra(1)); setContentView(raiz)
     }
-
-    fun seccion(col: LinearLayout, titulo: String): LinearLayout {
+        fun seccion(col: LinearLayout, titulo: String): LinearLayout {
         val card = tarjeta(); val cab = tx("$titulo   ⌄", 19f)
         val cuerpo = LinearLayout(this); cuerpo.orientation = LinearLayout.VERTICAL; cuerpo.visibility = View.GONE
         cab.setOnClickListener { cuerpo.visibility = if (cuerpo.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
@@ -372,7 +321,8 @@ class MainActivity : Activity() {
         val et = EditText(this); et.hint = pista; et.setTextColor(Color.WHITE); et.setHintTextColor(Color.GRAY)
         et.setText(prefs.getString("esc_${dir}_$clave", "") ?: ""); cuerpo.addView(et); return et
     }
-        fun crear(dir: String = "subida") {
+
+    fun crear(dir: String = "subida") {
         val (raiz, col) = pantalla("←  Añadir Escena")
         raiz.getChildAt(0).setOnClickListener { impairs() }
         col.addView(tx("Nombre *", 16f).apply { setPadding(0, dp(16), 0, dp(6)) })
@@ -412,7 +362,7 @@ class MainActivity : Activity() {
             val s = seccion(col, titulo)
             for (c in campos) deslizador(s, dir, c[0], c[1], c[2].toInt(), c[3])
         }
-        var s = seccion(col, "▦  Retención"); interruptor(s, dir, "retener_udp", "Retener paquetes UDP")
+                var s = seccion(col, "▦  Retención"); interruptor(s, dir, "retener_udp", "Retener paquetes UDP")
         s = seccion(col, "▤  Búfer"); chips(s, dir, "bufer", listOf("Pequeña", "Estándar", "Grande"))
         col.addView(tx("Aplicar a", 20f).apply { setPadding(0, dp(20), 0, 0) })
         s = seccion(col, "🛡  Protocolo")
