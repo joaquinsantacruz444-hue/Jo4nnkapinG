@@ -97,11 +97,12 @@ class BubbleService : Service() {
         } catch (e: Exception) {}
     }
 
-    override fun onCreate() {
+        override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         crearBolita(1)
     }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             "ADD_BUBBLE" -> { val id = intent.getIntExtra("BUBBLE_ID", bubbles.size + 1); if (bubbles.none { it.id == id }) crearBolita(id) }
@@ -184,7 +185,8 @@ class BubbleService : Service() {
         }
         item.countRunnable = runnable; handler.post(runnable)
     }
-            private fun togglePanel(item: BubbleItem) {
+
+    private fun togglePanel(item: BubbleItem) {
         if (panel != null) { closePanel(); return }
         val vistaPrincipal = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val vistaAjustes = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
@@ -217,7 +219,8 @@ class BubbleService : Service() {
                 opcion("__subida", "Bloqueo subida", "Congela solo tu subida...", "Joannka Ping")
                 opcion("__bajada", "Bloqueo bajada", "Congela solo tu bajada...", "Joannka Ping")
                 opcion("__ambos", "Bloqueo ambos", "Congela subida y bajada...", "Joannka Ping")
-                opcion("__ghost", "Ghost Mode", "Retiene posición y libera en saltitos...", "Joannka Ping")
+                opcion("__ghost", "Ghost Mode (Saltitos)", "Retiene posición y libera en saltitos...", "Joannka Ping")
+                opcion("__ghost_pulsos", "Ghost Mode (Pulsos)", "Desincroniza posición por pulsos...", "Joannka Ping")
             }
             if (nombre.isNotEmpty()) opcion(nombre, nombre, prefs.getString("escena_desc", "") ?: "", "Creados por ti")
         }
