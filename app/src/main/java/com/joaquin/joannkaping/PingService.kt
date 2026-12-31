@@ -34,11 +34,12 @@ class PingService : VpnService() {
     @Volatile private var soltandoGhost = false
 
     @Volatile private var ghostPulsosUntil = 0L
-    private val pulsoRetenerMs = 450L
+    private val pulsoRetenerMs = 350L
     private val pulsoSoltarMs = 150L
+    @Volatile private var ultimoPaqueteUdpMs = 0L
 
     private val colaGhost = ConcurrentLinkedQueue<() -> Unit>()
-    private val maxPaquetesGhost = 25
+    private val maxPaquetesGhost = 35
     private val pausaSaltitoMs = 45L
 
     private var salida: FileOutputStream? = null
@@ -340,6 +341,13 @@ class PingService : VpnService() {
         }
     }
 
+    private fun vaciarColaDeGolpe() {
+        ghostUntil = 0L
+        while (colaGhost.isNotEmpty()) {
+            try { colaGhost.poll()?.invoke() } catch (e: Exception) {}
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             "STOP" -> {
@@ -366,7 +374,7 @@ class PingService : VpnService() {
                         "__ghost" -> soltarGhost()
                         "__ghost_pulsos" -> {
                             ghostPulsosUntil = 0L
-                            soltarGhost()
+                            vaciarColaDeGolpe()
                         }
                         else -> impairUntil = 0L
                     }
@@ -405,13 +413,13 @@ class PingService : VpnService() {
                                     ghostUntil = ahora + pulsoRetenerMs
                                     h.postDelayed({
                                         if (System.currentTimeMillis() < ghostPulsosUntil) {
-                                            soltarGhost()
+                                            vaciarColaDeGolpe()
                                         }
                                     }, pulsoRetenerMs)
                                     h.postDelayed(this, pulsoRetenerMs + pulsoSoltarMs)
                                 } else {
                                     ghostPulsosUntil = 0L
-                                    soltarGhost()
+                                    vaciarColaDeGolpe()
                                 }
                             }
                         })
@@ -477,25 +485,29 @@ class PingService : VpnService() {
         }
     }
 
-    private fun debeRetenerPaquete(bArr: ByteArray): Boolean {
-        if (!running.get()) return false
-        if (bArr.size < 20) return false
-
+    private fun esPaqueteSoloPosicion(bArr: ByteArray): Boolean {
+        if (!running.get() || bArr.size < 20) return false
         val version = (bArr[0].toInt() shr 4) and 0x0F
         if (version != 4) return false
 
-        val longitudCabeceraIp = (bArr[0].toInt() and 0x0F) * 4
-        if (bArr.size < longitudCabeceraIp + 8) return false
+        val ihl = (bArr[0].toInt() and 0x0F) * 4
+        if (bArr.size < ihl + 8) return false
 
         val protocolo = bArr[9].toInt() and 0xFF
         if (protocolo != 17) return false
 
-        val puertoDestino = ((bArr[longitudCabeceraIp + 2].toInt() and 0xFF) shl 8) or
-            (bArr[longitudCabeceraIp + 3].toInt() and 0xFF)
+        val puertoDestino = ((bArr[ihl + 2].toInt() and 0xFF) shl 8) or (bArr[ihl + 3].toInt() and 0xFF)
         if (puertoDestino == 53) return false
-        if (bArr.size < 55) return false
 
-        return true
+        val ahora = System.currentTimeMillis()
+        val deltaMs = ahora - ultimoPaqueteUdpMs
+        ultimoPaqueteUdpMs = ahora
+
+        if (bArr.size > 135 || deltaMs < 15L) {
+            return false
+        }
+
+        return bArr.size >= 55
     }
 
     private fun procesar(p: ByteArray) {
@@ -584,18 +596,18 @@ class PingService : VpnService() {
             coincideFiltro(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)
         val limiteCola = if (retenerPorEscena) cfgSubida.buferMax else maxPaquetesGhost
 
-        if (debeRetenerPaquete(p)) {
-            if (ghostActivo() || retenerPorEscena) {
+        if (ghostActivo() || retenerPorEscena || soltandoGhost) {
+            if (esPaqueteSoloPosicion(p)) {
                 if (colaGhost.size >= limiteCola) {
                     colaGhost.poll()
                 }
                 colaGhost.add(enviar)
                 return
-            } else if (soltandoGhost) {
-                if (colaGhost.size >= limiteCola) {
-                    colaGhost.poll()
+            } else if (p.size >= 55 && dstPort != 53) {
+                while (colaGhost.isNotEmpty()) {
+                    try { colaGhost.poll()?.invoke() } catch (e: Exception) {}
                 }
-                colaGhost.add(enviar)
+                enviar()
                 return
             }
         }
