@@ -33,14 +33,16 @@ class PingService : VpnService() {
     @Volatile private var ghostUntil = 0L
     @Volatile private var soltandoGhost = false
 
-    @Volatile private var ghostPulsosUntil = 0L
-    private val pulsoRetenerMs = 350L
-    private val pulsoSoltarMs = 150L
-    @Volatile private var ultimoPaqueteUdpMs = 0L
-
     private val colaGhost = ConcurrentLinkedQueue<() -> Unit>()
-    private val maxPaquetesGhost = 35
+    private val maxPaquetesGhost = 25
     private val pausaSaltitoMs = 45L
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val finGhostRunnable = Runnable {
+        if (System.currentTimeMillis() >= ghostUntil && ghostUntil > 0L) {
+            soltarGhost()
+        }
+    }
 
     private var salida: FileOutputStream? = null
     private val candadoSalida = Any()
@@ -328,6 +330,7 @@ class PingService : VpnService() {
 
     private fun soltarGhost() {
         ghostUntil = 0L
+        mainHandler.removeCallbacks(finGhostRunnable)
         if (soltandoGhost || colaGhost.isEmpty()) return
         soltandoGhost = true
         thread {
@@ -342,13 +345,6 @@ class PingService : VpnService() {
             } finally {
                 soltandoGhost = false
             }
-        }
-    }
-
-    private fun vaciarColaDeGolpe() {
-        ghostUntil = 0L
-        while (colaGhost.isNotEmpty()) {
-            try { colaGhost.poll()?.invoke() } catch (e: Exception) {}
         }
     }
         override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -375,10 +371,6 @@ class PingService : VpnService() {
                             pausaBajadaHasta = 0L
                         }
                         "__ghost" -> soltarGhost()
-                        "__ghost_pulsos" -> {
-                            ghostPulsosUntil = 0L
-                            vaciarColaDeGolpe()
-                        }
                         else -> impairUntil = 0L
                     }
                     return START_STICKY
@@ -394,38 +386,11 @@ class PingService : VpnService() {
                         pausaBajadaHasta = fin
                     }
                     "__ghost" -> {
-                        ghostPulsosUntil = 0L
+                        mainHandler.removeCallbacks(finGhostRunnable)
                         colaGhost.clear()
                         soltandoGhost = false
                         ghostUntil = fin
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            if (System.currentTimeMillis() >= ghostUntil && ghostUntil > 0L) {
-                                soltarGhost()
-                            }
-                        }, ms + 20L)
-                    }
-                    "__ghost_pulsos" -> {
-                        colaGhost.clear()
-                        soltandoGhost = false
-                        ghostPulsosUntil = fin
-                        val h = Handler(Looper.getMainLooper())
-                        h.post(object : Runnable {
-                            override fun run() {
-                                val ahora = System.currentTimeMillis()
-                                if (ahora < ghostPulsosUntil && running.get()) {
-                                    ghostUntil = ahora + pulsoRetenerMs
-                                    h.postDelayed({
-                                        if (System.currentTimeMillis() < ghostPulsosUntil) {
-                                            vaciarColaDeGolpe()
-                                        }
-                                    }, pulsoRetenerMs)
-                                    h.postDelayed(this, pulsoRetenerMs + pulsoSoltarMs)
-                                } else {
-                                    ghostPulsosUntil = 0L
-                                    vaciarColaDeGolpe()
-                                }
-                            }
-                        })
+                        mainHandler.postDelayed(finGhostRunnable, ms + 20L)
                     }
                     else -> {
                         val nombreReal = escena.removePrefix("custom:")
@@ -438,7 +403,7 @@ class PingService : VpnService() {
                         cargarConfigDir(prefs, prefPrefix, "bajada", cfgBajada)
                         impairInicio = now
                         impairUntil = fin
-                        Handler(Looper.getMainLooper()).post {
+                        mainHandler.post {
                             Toast.makeText(
                                 this,
                                 "$nombreReal subida:${cfgSubida.retBase}ms/${cfgSubida.perAleatoria}% bajada:${cfgBajada.retBase}ms/${cfgBajada.perAleatoria}%",
@@ -492,31 +457,6 @@ class PingService : VpnService() {
             if (length <= 0) continue
             procesar(buffer.copyOf(length))
         }
-    }
-
-    private fun esPaqueteSoloPosicion(bArr: ByteArray): Boolean {
-        if (!running.get() || bArr.size < 20) return false
-        val version = (bArr[0].toInt() shr 4) and 0x0F
-        if (version != 4) return false
-
-        val ihl = (bArr[0].toInt() and 0x0F) * 4
-        if (bArr.size < ihl + 8) return false
-
-        val protocolo = bArr[9].toInt() and 0xFF
-        if (protocolo != 17) return false
-
-        val puertoDestino = ((bArr[ihl + 2].toInt() and 0xFF) shl 8) or (bArr[ihl + 3].toInt() and 0xFF)
-        if (puertoDestino == 53) return false
-
-        val ahora = System.currentTimeMillis()
-        val deltaMs = ahora - ultimoPaqueteUdpMs
-        ultimoPaqueteUdpMs = ahora
-
-        if (bArr.size > 135 || deltaMs < 15L) {
-            return false
-        }
-
-        return bArr.size >= 55
     }
 
     private fun procesar(p: ByteArray) {
@@ -606,18 +546,18 @@ class PingService : VpnService() {
             coincideFiltro(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)
         val limiteCola = if (retenerPorEscena) cfgSubida.buferMax else maxPaquetesGhost
 
-        if (ghostActivo() || retenerPorEscena || soltandoGhost) {
-            if (esPaqueteSoloPosicion(p)) {
+        if (dstPort != 53 && datos.size >= 55) {
+            if (ghostActivo() || retenerPorEscena) {
                 if (colaGhost.size >= limiteCola) {
                     colaGhost.poll()
                 }
                 colaGhost.add(enviar)
                 return
-            } else if (p.size >= 55 && dstPort != 53) {
-                while (colaGhost.isNotEmpty()) {
-                    try { colaGhost.poll()?.invoke() } catch (e: Exception) {}
+            } else if (soltandoGhost) {
+                if (colaGhost.size >= limiteCola) {
+                    colaGhost.poll()
                 }
-                enviar()
+                colaGhost.add(enviar)
                 return
             }
         }
@@ -804,116 +744,129 @@ class PingService : VpnService() {
         }
     }
         private fun enviarTcp(s: TcpSesion, flags: Int, datos: ByteArray) {
-        val seq = if (flags and 0x02 != 0) s.serverSeq else s.serverNext
-        escribir(armarTcp(s.dstIp, s.srcIp, s.dstPort, s.srcPort, seq, s.clientSeq, flags, datos))
+        escribir(armarTcp(s.dstIp, s.srcIp, s.dstPort, s.srcPort, s.serverNext, s.clientSeq, flags, datos))
     }
 
-    private fun escribir(paquete: ByteArray) {
+    private fun escribir(pkt: ByteArray) {
         synchronized(candadoSalida) {
-            try { salida?.write(paquete) } catch (e: Exception) {}
+            try {
+                salida?.write(pkt)
+                salida?.flush()
+            } catch (e: Exception) {}
         }
     }
 
     private fun leer32(p: ByteArray, o: Int): Long =
-        ((p[o].toLong() and 0xFF) shl 24) or
-            ((p[o + 1].toLong() and 0xFF) shl 16) or
-            ((p[o + 2].toLong() and 0xFF) shl 8) or
-            (p[o + 3].toLong() and 0xFF)
+        ((p[o].toLong() and 0xFF) shl 24) or ((p[o + 1].toLong() and 0xFF) shl 16) or
+            ((p[o + 2].toLong() and 0xFF) shl 8) or (p[o + 3].toLong() and 0xFF)
 
-    private fun armarIp(srcIp: ByteArray, dstIp: ByteArray, proto: Int, payload: ByteArray): ByteArray {
-        val total = 20 + payload.size
-        val p = ByteArray(total)
-        p[0] = 0x45
-        p[2] = (total shr 8).toByte()
-        p[3] = total.toByte()
-        p[8] = 64
-        p[9] = proto.toByte()
-        System.arraycopy(srcIp, 0, p, 12, 4)
-        System.arraycopy(dstIp, 0, p, 16, 4)
-        val cs = checksum(p, 0, 20)
-        p[10] = (cs shr 8).toByte()
-        p[11] = cs.toByte()
-        System.arraycopy(payload, 0, p, 20, payload.size)
-        return p
+    private fun poner32(p: ByteArray, o: Int, v: Long) {
+        p[o] = (v shr 24).toByte()
+        p[o + 1] = (v shr 16).toByte()
+        p[o + 2] = (v shr 8).toByte()
+        p[o + 3] = v.toByte()
     }
 
-    private fun armarUdp(srcIp: ByteArray, dstIp: ByteArray, srcPort: Int, dstPort: Int, datos: ByteArray): ByteArray {
-        val u = ByteArray(8 + datos.size)
-        u[0] = (srcPort shr 8).toByte()
-        u[1] = srcPort.toByte()
-        u[2] = (dstPort shr 8).toByte()
-        u[3] = dstPort.toByte()
-        u[4] = (u.size shr 8).toByte()
-        u[5] = u.size.toByte()
-        System.arraycopy(datos, 0, u, 8, datos.size)
-        return armarIp(srcIp, dstIp, 17, u)
+    private fun armarIp(src: ByteArray, dst: ByteArray, proto: Int, payload: ByteArray): ByteArray {
+        val total = 20 + payload.size
+        val pkt = ByteArray(total)
+        pkt[0] = 0x45
+        pkt[2] = (total shr 8).toByte()
+        pkt[3] = total.toByte()
+        pkt[8] = 64
+        pkt[9] = proto.toByte()
+        src.copyInto(pkt, 12)
+        dst.copyInto(pkt, 16)
+        val cs = checksum(pkt, 0, 20)
+        pkt[10] = (cs shr 8).toByte()
+        pkt[11] = cs.toByte()
+        payload.copyInto(pkt, 20)
+        return pkt
+    }
+
+    private fun armarUdp(src: ByteArray, dst: ByteArray, srcPort: Int, dstPort: Int, datos: ByteArray): ByteArray {
+        val len = 8 + datos.size
+        val udp = ByteArray(len)
+        udp[0] = (srcPort shr 8).toByte()
+        udp[1] = srcPort.toByte()
+        udp[2] = (dstPort shr 8).toByte()
+        udp[3] = dstPort.toByte()
+        udp[4] = (len shr 8).toByte()
+        udp[5] = len.toByte()
+        datos.copyInto(udp, 8)
+        val pseudo = ByteArray(12 + len)
+        src.copyInto(pseudo, 0)
+        dst.copyInto(pseudo, 4)
+        pseudo[9] = 17
+        pseudo[10] = (len shr 8).toByte()
+        pseudo[11] = len.toByte()
+        udp.copyInto(pseudo, 12)
+        var cs = checksum(pseudo, 0, pseudo.size)
+        if (cs == 0) cs = 0xFFFF
+        udp[6] = (cs shr 8).toByte()
+        udp[7] = cs.toByte()
+        return armarIp(src, dst, 17, udp)
     }
 
     private fun armarTcp(
-        srcIp: ByteArray,
-        dstIp: ByteArray,
-        srcPort: Int,
-        dstPort: Int,
-        seq: Long,
-        ack: Long,
-        flags: Int,
-        datos: ByteArray
+        src: ByteArray, dst: ByteArray, srcPort: Int, dstPort: Int,
+        seq: Long, ack: Long, flags: Int, datos: ByteArray
     ): ByteArray {
-        val esSyn = flags and 0x02 != 0
-        val cabecera = if (esSyn) 24 else 20
-        val t = ByteArray(cabecera + datos.size)
-        t[0] = (srcPort shr 8).toByte()
-        t[1] = srcPort.toByte()
-        t[2] = (dstPort shr 8).toByte()
-        t[3] = dstPort.toByte()
-        for (i in 0..3) t[4 + i] = (seq shr (24 - i * 8)).toByte()
-        for (i in 0..3) t[8 + i] = (ack shr (24 - i * 8)).toByte()
-        t[12] = ((cabecera / 4) shl 4).toByte()
-        t[13] = flags.toByte()
-        t[14] = 0xFF.toByte()
-        t[15] = 0xFF.toByte()
-        if (esSyn) {
-            t[20] = 2
-            t[21] = 4
-            t[22] = 0x03
-            t[23] = 0xE8.toByte()
+        val syn = flags and 0x02 != 0
+        val offset = if (syn) 24 else 20
+        val len = offset + datos.size
+        val tcp = ByteArray(len)
+        tcp[0] = (srcPort shr 8).toByte()
+        tcp[1] = srcPort.toByte()
+        tcp[2] = (dstPort shr 8).toByte()
+        tcp[3] = dstPort.toByte()
+        poner32(tcp, 4, seq)
+        poner32(tcp, 8, ack)
+        tcp[12] = ((offset / 4) shl 4).toByte()
+        tcp[13] = flags.toByte()
+        tcp[14] = (65535 shr 8).toByte()
+        tcp[15] = 65535.toByte()
+        if (syn) {
+            tcp[20] = 2
+            tcp[21] = 4
+            tcp[22] = (1280 shr 8).toByte()
+            tcp[23] = 1280.toByte()
         }
-        System.arraycopy(datos, 0, t, cabecera, datos.size)
-        val pseudo = ByteArray(12 + t.size)
-        System.arraycopy(srcIp, 0, pseudo, 0, 4)
-        System.arraycopy(dstIp, 0, pseudo, 4, 4)
+        datos.copyInto(tcp, offset)
+        val pseudo = ByteArray(12 + len)
+        src.copyInto(pseudo, 0)
+        dst.copyInto(pseudo, 4)
         pseudo[9] = 6
-        pseudo[10] = (t.size shr 8).toByte()
-        pseudo[11] = t.size.toByte()
-        System.arraycopy(t, 0, pseudo, 12, t.size)
+        pseudo[10] = (len shr 8).toByte()
+        pseudo[11] = len.toByte()
+        tcp.copyInto(pseudo, 12)
         val cs = checksum(pseudo, 0, pseudo.size)
-        t[16] = (cs shr 8).toByte()
-        t[17] = cs.toByte()
-        return armarIp(srcIp, dstIp, 6, t)
+        tcp[16] = (cs shr 8).toByte()
+        tcp[17] = cs.toByte()
+        return armarIp(src, dst, 6, tcp)
     }
 
-    private fun checksum(p: ByteArray, inicio: Int, largo: Int): Int {
+    private fun checksum(p: ByteArray, desde: Int, hasta: Int): Int {
         var suma = 0L
-        var i = inicio
-        val fin = inicio + largo
-        while (i + 1 < fin) {
+        var i = desde
+        while (i < hasta - 1) {
             suma += ((p[i].toInt() and 0xFF) shl 8) or (p[i + 1].toInt() and 0xFF)
             i += 2
         }
-        if (i < fin) suma += (p[i].toInt() and 0xFF) shl 8
+        if (i < hasta) suma += (p[i].toInt() and 0xFF) shl 8
         while (suma shr 16 != 0L) suma = (suma and 0xFFFF) + (suma shr 16)
-        return (suma.inv() and 0xFFFF).toInt()
+        return suma.toInt().inv() and 0xFFFF
     }
 
     private fun stopVpn() {
         running.set(false)
-        pausaSubidaHasta = 0L
-        pausaBajadaHasta = 0L
-        impairUntil = 0L
+        mainHandler.removeCallbacks(finGhostRunnable)
         ghostUntil = 0L
-        ghostPulsosUntil = 0L
         soltandoGhost = false
         colaGhost.clear()
+        impairUntil = 0L
+        pausaSubidaHasta = 0L
+        pausaBajadaHasta = 0L
         colaSubida.limpiar()
         colaBajada.limpiar()
         udpSesiones.values.forEach { try { it.close() } catch (e: Exception) {} }
@@ -922,5 +875,11 @@ class PingService : VpnService() {
         tcpSesiones.clear()
         try { vpnInterface?.close() } catch (e: Exception) {}
         vpnInterface = null
+        salida = null
+    }
+
+    override fun onDestroy() {
+        stopVpn()
+        super.onDestroy()
     }
 }
