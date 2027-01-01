@@ -541,20 +541,17 @@ class PingService : VpnService() {
             } catch (e: Exception) {}
         }
 
-        val retenerPorEscena = impairActivo() && cfgSubida.retenerUdp &&
-            enFaseActivaCiclo(cfgSubida, System.currentTimeMillis()) &&
+                val retenerPorEscena = impairActivo() && cfgSubida.retenerUdp &&
             coincideFiltro(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)
-        val limiteCola = if (retenerPorEscena) cfgSubida.buferMax else maxPaquetesGhost
-
         if (dstPort != 53 && datos.size >= 55) {
             if (ghostActivo() || retenerPorEscena) {
-                if (colaGhost.size >= limiteCola) {
+                if (colaGhost.size >= maxPaquetesGhost) {
                     colaGhost.poll()
                 }
                 colaGhost.add(enviar)
                 return
             } else if (soltandoGhost) {
-                if (colaGhost.size >= limiteCola) {
+                if (colaGhost.size >= maxPaquetesGhost) {
                     colaGhost.poll()
                 }
                 colaGhost.add(enviar)
