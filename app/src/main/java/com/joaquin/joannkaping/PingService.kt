@@ -463,7 +463,7 @@ class PingService : VpnService() {
             .addAddress("10.0.0.2", 32)
             .addDnsServer("8.8.8.8")
             .addRoute("0.0.0.0", 0)
-            .setMtu(1280)
+            .setMtu(1500)
             .setBlocking(true)
 
         if (apps.isEmpty()) {
@@ -473,11 +473,6 @@ class PingService : VpnService() {
                 try { builder.addAllowedApplication(app) } catch (e: Exception) {}
             }
         }
-
-        try {
-            builder.addAddress("fd00:1::2", 128)
-            builder.addRoute("::", 0)
-        } catch (e: Exception) {}
 
         vpnInterface = try { builder.establish() } catch (e: Exception) { null }
         val fd = vpnInterface ?: run {
@@ -521,9 +516,7 @@ class PingService : VpnService() {
 
     private fun procesar(p: ByteArray) {
         if (p.size < 20) return
-        val version = (p[0].toInt() shr 4) and 0xF
-        if (version == 6) { rechazarV6(p); return }
-        if (version != 4) return
+        if (((p[0].toInt() shr 4) and 0xF) != 4) return
         val ihl = (p[0].toInt() and 0xF) * 4
         val totalLen = ((p[2].toInt() and 0xFF) shl 8) or (p[3].toInt() and 0xFF)
         val fin = minOf(totalLen, p.size)
@@ -558,7 +551,7 @@ class PingService : VpnService() {
 
     private fun ipStr(ip: ByteArray) = ip.joinToString(".") { (it.toInt() and 0xFF).toString() }
     private fun puerto(p: ByteArray, o: Int) = ((p[o].toInt() and 0xFF) shl 8) or (p[o + 1].toInt() and 0xFF)
-        private fun procesarUdp(p: ByteArray, ihl: Int, fin: Int) {
+    private fun procesarUdp(p: ByteArray, ihl: Int, fin: Int) {
         if (fin < ihl + 8) return
         val srcIp = p.copyOfRange(12, 16)
         val dstIp = p.copyOfRange(16, 20)
@@ -629,51 +622,20 @@ class PingService : VpnService() {
         }
     }
 
-    private fun leerEscalaVentana(p: ByteArray, ihl: Int, offset: Int): Int {
+    private fun parseWindowScale(p: ByteArray, ihl: Int, dataOff: Int): Int {
         var i = ihl + 20
-        val fin = ihl + offset
-        while (i < fin) {
+        val end = ihl + dataOff
+        while (i < end) {
             val kind = p[i].toInt() and 0xFF
             if (kind == 0) break
             if (kind == 1) { i++; continue }
-            if (i + 1 >= fin) break
+            if (i + 1 >= end) break
             val len = p[i + 1].toInt() and 0xFF
             if (len < 2) break
-            if (kind == 3 && len == 3 && i + 2 < fin)
-                return minOf(14, p[i + 2].toInt() and 0xFF)
+            if (kind == 3 && len == 3 && i + 2 < end) return minOf(14, p[i + 2].toInt() and 0xFF)
             i += len
         }
         return 0
-    }
-
-    private fun rechazarV6(p: ByteArray) {
-        if (p.size < 40) return
-        if ((p[6].toInt() and 0xFF) == 58) return
-        val src = p.copyOfRange(8, 24)
-        val dst = p.copyOfRange(24, 40)
-        val orig = minOf(p.size, 48)
-        val icmpLen = 8 + orig
-        val pkt = ByteArray(40 + icmpLen)
-        pkt[0] = 0x60
-        pkt[4] = (icmpLen shr 8).toByte()
-        pkt[5] = icmpLen.toByte()
-        pkt[6] = 58
-        pkt[7] = 64
-        dst.copyInto(pkt, 8)
-        src.copyInto(pkt, 24)
-        pkt[40] = 1
-        p.copyInto(pkt, 48, 0, orig)
-        val pseudo = ByteArray(40 + icmpLen)
-        dst.copyInto(pseudo, 0)
-        src.copyInto(pseudo, 16)
-        pseudo[34] = (icmpLen shr 8).toByte()
-        pseudo[35] = icmpLen.toByte()
-        pseudo[39] = 58
-        pkt.copyInto(pseudo, 40, 40, 40 + icmpLen)
-        val cs = checksum(pseudo, 0, pseudo.size)
-        pkt[42] = (cs shr 8).toByte()
-        pkt[43] = cs.toByte()
-        escribir(pkt)
     }
 
     private fun procesarTcp(p: ByteArray, ihl: Int, fin: Int) {
@@ -684,7 +646,7 @@ class PingService : VpnService() {
         val dstPort = puerto(p, ihl + 2)
         val seq = leer32(p, ihl + 4)
         val ackNum = leer32(p, ihl + 8)
-        val ventana = puerto(p, ihl + 14)
+        val window = puerto(p, ihl + 14)
         val offset = ((p[ihl + 12].toInt() shr 4) and 0xF) * 4
         val flags = p[ihl + 13].toInt() and 0xFF
         val datosInicio = ihl + offset
@@ -704,8 +666,8 @@ class PingService : VpnService() {
             var sesion = tcpSesiones[clave]
             if (sesion == null) {
                 sesion = TcpSesion(srcIp, dstIp, srcPort, dstPort, seq + 1)
-                sesion.clientWindow = ventana
-                sesion.windowScale = leerEscalaVentana(p, ihl, offset)
+                sesion.clientWindow = window
+                sesion.windowScale = parseWindowScale(p, ihl, offset)
                 tcpSesiones[clave] = sesion
                 val s = sesion
                 thread {
@@ -721,31 +683,29 @@ class PingService : VpnService() {
                             s.pendientes.clear()
                         }
                         val entrada = s.socket.getInputStream()
-                        val buf = ByteArray(1400)
+                        val buf = ByteArray(8192)
                         while (running.get() && !s.socket.isClosed) {
                             val n = entrada.read(buf)
                             if (n < 0) break
-                            val pedazo = buf.copyOf(n)
                             var off = 0
-                            while (off < pedazo.size) {
-                                val chunk = minOf(1000, pedazo.size - off)
-                                val parte = pedazo.copyOfRange(off, off + chunk)
+                            while (off < n) {
+                                val chunk = minOf(1000, n - off)
                                 val limite = System.currentTimeMillis() + 15000
-                                while (running.get() && !s.socket.isClosed &&
-                                    System.currentTimeMillis() < limite) {
-                                    val ventanaEf = s.clientWindow.toLong() shl s.windowScale
+                                while (running.get() && !s.socket.isClosed && System.currentTimeMillis() < limite) {
+                                    val ventanaEfectiva = s.clientWindow.toLong() shl s.windowScale
                                     val sinAck = s.serverNext - s.clientAck
-                                    if (sinAck + chunk <= maxOf(1000L, ventanaEf)) break
+                                    if (sinAck + chunk <= maxOf(1000L, ventanaEfectiva)) break
                                     Thread.sleep(5)
                                 }
-                                val retraso = calcularRetraso(cfgBajada, pausaBajadaHasta, "TCP", ipDstStr, s.dstPort, parte.size)
+                                val pedazo = buf.copyOfRange(off, off + chunk)
+                                val retraso = calcularRetraso(cfgBajada, pausaBajadaHasta, "TCP", ipDstStr, s.dstPort, pedazo.size)
                                 if (retraso > 0) {
                                     val seqActual = s.serverNext
                                     colaBajada.encolar(retraso) {
-                                        escribir(armarTcp(s.dstIp, s.srcIp, s.dstPort, s.srcPort, seqActual, s.clientSeq, 0x18, parte))
+                                        escribir(armarTcp(s.dstIp, s.srcIp, s.dstPort, s.srcPort, seqActual, s.clientSeq, 0x18, pedazo))
                                     }
                                 } else {
-                                    enviarTcp(s, 0x18, parte)
+                                    enviarTcp(s, 0x18, pedazo)
                                 }
                                 s.serverNext += chunk
                                 off += chunk
@@ -764,8 +724,10 @@ class PingService : VpnService() {
         }
 
         val sesion = tcpSesiones[clave] ?: return
-        sesion.clientWindow = ventana
-        if (ackF && ackNum > sesion.clientAck) sesion.clientAck = ackNum
+        if (ackF) {
+            sesion.clientWindow = window
+            if (ackNum > sesion.clientAck) sesion.clientAck = ackNum
+        }
         if (datos.isNotEmpty()) {
             synchronized(sesion) {
                 if (seq + datos.size <= sesion.esperado) {
@@ -875,8 +837,8 @@ class PingService : VpnService() {
         if (esSyn) {
             t[20] = 2
             t[21] = 4
-            t[22] = 0x03
-            t[23] = 0xE8.toByte()
+            t[22] = 0x05
+            t[23] = 0xB4.toByte()
         }
         System.arraycopy(datos, 0, t, cabecera, datos.size)
         val pseudo = ByteArray(12 + t.size)
