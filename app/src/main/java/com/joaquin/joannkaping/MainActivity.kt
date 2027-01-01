@@ -86,8 +86,7 @@ class MainActivity : Activity() {
         col.addView(util)
         raiz.addView(barra(0)); setContentView(raiz)
     }
-
-    fun personalizar(tab: Int) {
+        fun personalizar(tab: Int) {
         val (raiz, col) = pantalla("←  Botón flotante")
         raiz.getChildAt(0).setOnClickListener { inicio() }
         val preview = TextView(this).apply { gravity = Gravity.CENTER }
@@ -178,7 +177,7 @@ class MainActivity : Activity() {
             chk.setOnCheckedChangeListener { _, v -> prefs.edit().putBoolean(clave, v).apply(); refrescarPreview() }
             col.addView(chk)
         }
-        val colores = listOf("#FFFFFF", "#37474F", "#2196F3", "#00C853", "#F44336", "#FF9800",
+                val colores = listOf("#FFFFFF", "#37474F", "#2196F3", "#00C853", "#F44336", "#FF9800",
             "#AB47BC", "#4FC3F7", "#9E9E9E", "#FF1744", "#000000", "#FFEB3B")
         when (tab) {
             0 -> {
@@ -233,7 +232,8 @@ class MainActivity : Activity() {
             .apply { setPadding(0, dp(24), 0, dp(24)) })
         setContentView(raiz)
     }
-        fun apps() {
+
+    fun apps() {
         val (raiz, col) = pantalla("←  Apps de destino")
         raiz.getChildAt(0).setOnClickListener { inicio() }
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -250,8 +250,7 @@ class MainActivity : Activity() {
         }
         setContentView(raiz)
     }
-
-    fun impairs() {
+        fun impairs() {
         val (raiz, col) = pantalla("Lista de Impair")
         col.addView(tx("Todo     Creados por ti", 17f, Color.parseColor("#1E90FF")).apply { setPadding(0, dp(16), 0, dp(6)) })
         var activa = prefs.getString("escena_activa", "") ?: ""
@@ -342,8 +341,11 @@ class MainActivity : Activity() {
         }
         cuerpo.addView(fila)
     }
-
-    fun crear(dir: String = "subida") {
+    fun campo(cuerpo: LinearLayout, dir: String, clave: String, pista: String): EditText {
+        val et = EditText(this); et.hint = pista; et.setTextColor(Color.WHITE); et.setHintTextColor(Color.GRAY)
+        et.setText(prefs.getString(claveEsc(dir, clave), "") ?: ""); cuerpo.addView(et); return et
+    }
+        fun crear(dir: String = "subida") {
         val (raiz, col) = pantalla("←  Añadir Escena")
         raiz.getChildAt(0).setOnClickListener { impairs() }
         col.addView(tx("Nombre *", 16f).apply { setPadding(0, dp(16), 0, dp(6)) })
@@ -439,7 +441,7 @@ class MainActivity : Activity() {
         }
         raiz.addView(btn); setContentView(raiz)
     }
-        fun ajustes() {
+            fun ajustes() {
         val (raiz, col) = pantalla("Ajustes"); val card = tarjeta()
         card.addView(tx("Botón flotante", 17f))
         card.addView(tx("Tamaño y posición se ajustan dejando presionada la burbuja.", 15f, Color.GRAY).apply { setPadding(0, dp(8), 0, 0) })
@@ -498,10 +500,4 @@ class MainActivity : Activity() {
             arrancarServicios()
         }
     }
-
-    fun campo(cuerpo: LinearLayout, dir: String, clave: String, pista: String): EditText {
-        val et = EditText(this); et.hint = pista; et.setTextColor(Color.WHITE); et.setHintTextColor(Color.GRAY)
-        et.setText(prefs.getString(claveEsc(dir, clave), "") ?: ""); cuerpo.addView(et); return et
-    }
 }
-    
