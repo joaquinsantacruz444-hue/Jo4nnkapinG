@@ -17,6 +17,12 @@ fun fondoDe(c: String, r: Int, d: Float) = GradientDrawable().apply {
 
 class MainActivity : Activity() {
     val prefs by lazy { getSharedPreferences("joannka", MODE_PRIVATE) }
+    var escenaEditando = ""
+    var tempNombre = ""
+    var tempDesc = ""
+    fun claveEsc(dir: String, clave: String) =
+        if (escenaEditando.isEmpty()) "esc_${dir}_$clave"
+        else "esc_${escenaEditando}_${dir}_$clave"
     fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     fun tx(t: String, s: Float, c: Int = Color.WHITE) = TextView(this).apply { text = t; textSize = s; setTextColor(c) }
     fun tarjeta() = LinearLayout(this).apply {
@@ -243,13 +249,12 @@ class MainActivity : Activity() {
         }
         setContentView(raiz)
     }
-
-    fun impairs() {
+        fun impairs() {
         val (raiz, col) = pantalla("Lista de Impair")
         col.addView(tx("Todo     Creados por ti", 17f, Color.parseColor("#1E90FF")).apply { setPadding(0, dp(16), 0, dp(6)) })
         var activa = prefs.getString("escena_activa", "") ?: ""
         if (activa.isEmpty()) activa = "__bajada"
-        fun opcion(clave: String, titulo: String, desc: String, fuente: String) {
+        fun opcion(clave: String, titulo: String, desc: String, fuente: String, esCustom: Boolean = false) {
             val card = tarjeta()
             card.addView(tx(titulo + if (activa == clave) "  ✓" else "", 19f,
                 if (activa == clave) Color.parseColor("#1E90FF") else Color.WHITE))
@@ -259,6 +264,11 @@ class MainActivity : Activity() {
                 prefs.edit().putString("escena_activa", clave).putString("escena_bolita_1", clave).apply()
                 impairs()
             }
+            if (esCustom) card.setOnLongClickListener {
+                escenaEditando = clave; tempNombre = clave
+                tempDesc = prefs.getString("esc_${clave}_desc", "") ?: ""
+                crear(); true
+            }
             col.addView(card)
         }
         opcion("__subida", "Bloqueo subida", "Congela solo tu subida...", "Joannka Ping")
@@ -266,13 +276,26 @@ class MainActivity : Activity() {
         opcion("__ambos", "Bloqueo ambos", "Congela subida y bajada...", "Joannka Ping")
         opcion("__ghost", "Ghost Mode (Saltitos)", "Retiene posición y libera en saltitos...", "Joannka Ping")
         opcion("__ghost_pulsos", "Ghost Mode (Pulsos)", "Desincroniza posición por pulsos...", "Joannka Ping")
-        val nombreEsc = prefs.getString("escena_nombre", "") ?: ""
-        if (nombreEsc.isNotEmpty()) opcion(nombreEsc, nombreEsc, prefs.getString("escena_desc", "") ?: "", "Creados por ti")
+        val listaEsc = (prefs.getStringSet("escenas", emptySet()) ?: emptySet()).toMutableSet()
+        val nombreViejo = prefs.getString("escena_nombre", "") ?: ""
+        if (nombreViejo.isNotEmpty()) listaEsc.add(nombreViejo)
+        for (n in listaEsc.sorted()) {
+            opcion(n, n, prefs.getString("esc_${n}_desc", prefs.getString("escena_desc", "")) ?: "",
+                "Creados por ti · deja presionado para editar", true)
+        }
         val crear = Button(this); crear.text = "+  Crear Impair"; crear.textSize = 17f
-        crear.setOnClickListener { crear() }; col.addView(crear)
+        crear.setOnClickListener {
+            escenaEditando = ""; tempNombre = ""; tempDesc = ""
+            val ed = prefs.edit()
+            for (k in prefs.all.keys) {
+                if (k.startsWith("esc_subida_") || k.startsWith("esc_bajada_")) ed.remove(k)
+            }
+            ed.apply(); crear()
+        }; col.addView(crear)
         raiz.addView(barra(1)); setContentView(raiz)
     }
-        fun seccion(col: LinearLayout, titulo: String): LinearLayout {
+
+    fun seccion(col: LinearLayout, titulo: String): LinearLayout {
         val card = tarjeta(); val cab = tx("$titulo   ⌄", 19f)
         val cuerpo = LinearLayout(this); cuerpo.orientation = LinearLayout.VERTICAL; cuerpo.visibility = View.GONE
         cab.setOnClickListener { cuerpo.visibility = if (cuerpo.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
@@ -281,7 +304,7 @@ class MainActivity : Activity() {
     fun deslizador(cuerpo: LinearLayout, dir: String, clave: String, etiqueta: String, max: Int, unidad: String) {
         val fila = LinearLayout(this); val lbl = tx(etiqueta, 16f, Color.GRAY)
         lbl.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        val k = "esc_${dir}_$clave"; val valor = tx("${prefs.getInt(k, 0)} $unidad", 16f)
+        val k = claveEsc(dir, clave); val valor = tx("${prefs.getInt(k, 0)} $unidad", 16f)
         fila.addView(lbl); fila.addView(valor); fila.setPadding(0, dp(14), 0, 0); cuerpo.addView(fila)
         val barra = SeekBar(this); barra.max = max; barra.progress = prefs.getInt(k, 0)
         barra.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -292,13 +315,13 @@ class MainActivity : Activity() {
         cuerpo.addView(barra)
     }
     fun interruptor(cuerpo: LinearLayout, dir: String, clave: String, etiqueta: String) {
-        val k = "esc_${dir}_$clave"; val chk = CheckBox(this)
+        val k = claveEsc(dir, clave); val chk = CheckBox(this)
         chk.text = etiqueta; chk.textSize = 16f; chk.setTextColor(Color.WHITE)
         chk.isChecked = prefs.getBoolean(k, false); chk.setPadding(0, dp(12), 0, dp(4))
         chk.setOnCheckedChangeListener { _, v -> prefs.edit().putBoolean(k, v).apply() }; cuerpo.addView(chk)
     }
     fun chips(cuerpo: LinearLayout, dir: String, clave: String, opciones: List<String>) {
-        val fila = LinearLayout(this); fila.setPadding(0, dp(12), 0, dp(4)); val k = "esc_${dir}_$clave"
+        val fila = LinearLayout(this); fila.setPadding(0, dp(12), 0, dp(4)); val k = claveEsc(dir, clave)
         for (op in opciones) {
             val c = tx(op, 14f)
             c.gravity = Gravity.CENTER
@@ -319,24 +342,27 @@ class MainActivity : Activity() {
     }
     fun campo(cuerpo: LinearLayout, dir: String, clave: String, pista: String): EditText {
         val et = EditText(this); et.hint = pista; et.setTextColor(Color.WHITE); et.setHintTextColor(Color.GRAY)
-        et.setText(prefs.getString("esc_${dir}_$clave", "") ?: ""); cuerpo.addView(et); return et
+        et.setText(prefs.getString(claveEsc(dir, clave), "") ?: ""); cuerpo.addView(et); return et
     }
-
-    fun crear(dir: String = "subida") {
+        fun crear(dir: String = "subida") {
         val (raiz, col) = pantalla("←  Añadir Escena")
         raiz.getChildAt(0).setOnClickListener { impairs() }
         col.addView(tx("Nombre *", 16f).apply { setPadding(0, dp(16), 0, dp(6)) })
         val etNombre = EditText(this); etNombre.hint = "Red 3G, red muy mala..."
         etNombre.setTextColor(Color.WHITE); etNombre.setHintTextColor(Color.GRAY)
-        etNombre.setText(prefs.getString("escena_nombre", "") ?: ""); col.addView(etNombre)
+        etNombre.setText(tempNombre); col.addView(etNombre)
         col.addView(tx("Descripción", 16f).apply { setPadding(0, dp(14), 0, dp(6)) })
         val etDesc = EditText(this); etDesc.setTextColor(Color.WHITE)
-        etDesc.setText(prefs.getString("escena_desc", "") ?: ""); col.addView(etDesc)
+        etDesc.setText(tempDesc); col.addView(etDesc)
         val filaDir = LinearLayout(this); filaDir.setPadding(0, dp(18), 0, dp(4))
         for ((d, t) in listOf("subida" to "Subida", "bajada" to "Bajada")) {
             val b = tx("  $t  ", 17f)
             b.background = fondoDe(if (d == dir) "#00C853" else "#2A2A2A", 12, resources.displayMetrics.density)
-            b.setPadding(dp(16), dp(9), dp(16), dp(9)); b.setOnClickListener { crear(d) }; filaDir.addView(b)
+            b.setPadding(dp(16), dp(9), dp(16), dp(9))
+            b.setOnClickListener {
+                tempNombre = etNombre.text.toString(); tempDesc = etDesc.text.toString(); crear(d)
+            }
+            filaDir.addView(b)
         }
         col.addView(filaDir)
         col.addView(tx("Parámetros", 20f).apply { setPadding(0, dp(16), 0, 0) })
@@ -362,7 +388,7 @@ class MainActivity : Activity() {
             val s = seccion(col, titulo)
             for (c in campos) deslizador(s, dir, c[0], c[1], c[2].toInt(), c[3])
         }
-                var s = seccion(col, "▦  Retención"); interruptor(s, dir, "retener_udp", "Retener paquetes UDP")
+        var s = seccion(col, "▦  Retención"); interruptor(s, dir, "retener_udp", "Retener paquetes UDP")
         s = seccion(col, "▤  Búfer"); chips(s, dir, "bufer", listOf("Pequeña", "Estándar", "Grande"))
         col.addView(tx("Aplicar a", 20f).apply { setPadding(0, dp(20), 0, 0) })
         s = seccion(col, "🛡  Protocolo")
@@ -382,15 +408,40 @@ class MainActivity : Activity() {
         btn.setOnClickListener {
             val nombre = etNombre.text.toString().trim()
             if (nombre.isEmpty()) { Toast.makeText(this, "Ponle un nombre", Toast.LENGTH_LONG).show(); return@setOnClickListener }
-            prefs.edit().putString("escena_nombre", nombre).putString("escena_desc", etDesc.text.toString())
-                .putString("escena_activa", nombre).putString("esc_${dir}_ip", etIp.text.toString())
-                .putString("esc_${dir}_puerto", etPuerto.text.toString()).apply()
+            val listaEsc = (prefs.getStringSet("escenas", emptySet()) ?: emptySet()).toMutableSet()
+            if (escenaEditando.isEmpty() && listaEsc.contains(nombre)) {
+                Toast.makeText(this, "Ya existe una escena con ese nombre", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            val ed = prefs.edit()
+            if (escenaEditando.isEmpty()) {
+                for ((k, v) in prefs.all) {
+                    if (k.startsWith("esc_subida_") || k.startsWith("esc_bajada_")) {
+                        val nueva = "esc_${nombre}_" + k.removePrefix("esc_")
+                        when (v) {
+                            is Int -> ed.putInt(nueva, v)
+                            is Boolean -> ed.putBoolean(nueva, v)
+                            is String -> ed.putString(nueva, v)
+                        }
+                    }
+                }
+            }
+            listaEsc.add(nombre)
+            ed.putStringSet("escenas", listaEsc)
+                .putString("esc_${nombre}_desc", etDesc.text.toString())
+                .putString("escena_nombre", nombre)
+                .putString("escena_desc", etDesc.text.toString())
+                .putString("escena_activa", nombre)
+                .putString("esc_${nombre}_${dir}_ip", etIp.text.toString())
+                .putString("esc_${nombre}_${dir}_puerto", etPuerto.text.toString())
+                .apply()
+            escenaEditando = ""
             Toast.makeText(this, "Escena guardada: $nombre", Toast.LENGTH_SHORT).show(); impairs()
         }
         raiz.addView(btn); setContentView(raiz)
     }
 
-    fun ajustes() {
+            fun ajustes() {
         val (raiz, col) = pantalla("Ajustes"); val card = tarjeta()
         card.addView(tx("Botón flotante", 17f))
         card.addView(tx("Tamaño y posición se ajustan dejando presionada la burbuja.", 15f, Color.GRAY).apply { setPadding(0, dp(8), 0, 0) })
