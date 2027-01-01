@@ -132,7 +132,8 @@ class PingService : VpnService() {
 
     private val colaSubida = ColaOrdenada()
     private val colaBajada = ColaOrdenada()
-        class TcpSesion(
+
+    class TcpSesion(
         val srcIp: ByteArray, val dstIp: ByteArray,
         val srcPort: Int, val dstPort: Int,
         var clientSeq: Long
@@ -150,6 +151,8 @@ class PingService : VpnService() {
 
     private fun impairActivo() = System.currentTimeMillis() < impairUntil
     private fun ghostActivo() = System.currentTimeMillis() < ghostUntil
+    private fun pausaSubidaActiva() = System.currentTimeMillis() < pausaSubidaHasta
+    private fun pausaBajadaActiva() = System.currentTimeMillis() < pausaBajadaHasta
 
     private fun cargarConfigDir(prefs: android.content.SharedPreferences, dir: String, cfg: ConfigDir) {
         cfg.retBase = prefs.getInt("esc_${dir}_ret_base", 0).toLong()
@@ -211,8 +214,7 @@ class PingService : VpnService() {
         cfg.tamMax = if (tMax > 0) tMax else 65535
         cfg.modoExcepto = prefs.getBoolean("esc_${dir}_modo_excepto", false)
     }
-
-    private fun enFaseActivaCiclo(cfg: ConfigDir, ahora: Long): Boolean {
+        private fun enFaseActivaCiclo(cfg: ConfigDir, ahora: Long): Boolean {
         if (cfg.cicloActivoMs <= 0L || cfg.cicloDescansoMs <= 0L) return true
         val totalCiclo = cfg.cicloActivoMs + cfg.cicloDescansoMs
         val pos = (ahora - impairInicio) % totalCiclo
@@ -269,11 +271,9 @@ class PingService : VpnService() {
         return false
     }
 
-    private fun calcularRetraso(cfg: ConfigDir, pausaHasta: Long, proto: String, ipRemota: String, puerto: Int, tamano: Int): Long {
+    private fun calcularRetraso(cfg: ConfigDir, proto: String, ipRemota: String, puerto: Int, tamano: Int): Long {
         val ahora = System.currentTimeMillis()
-        val falta = pausaHasta - ahora
-        val dePausa = if (falta > 0) falta else 0L
-        if (!impairActivo() || !enFaseActivaCiclo(cfg, ahora) || !coincideFiltro(cfg, proto, ipRemota, puerto, tamano)) return dePausa
+        if (!impairActivo() || !enFaseActivaCiclo(cfg, ahora) || !coincideFiltro(cfg, proto, ipRemota, puerto, tamano)) return 0L
 
         var extra = cfg.retBase
         if (cfg.retVar > 0) {
@@ -302,7 +302,7 @@ class PingService : VpnService() {
             val maxVentanaMs = maxOf(cfg.reoVentana * 12L, 30L)
             extra += Random.nextLong(10L, maxVentanaMs + 1L)
         }
-        return dePausa + maxOf(0L, extra)
+        return maxOf(0L, extra)
     }
 
     private fun debeDuplicar(cfg: ConfigDir, proto: String, ipRemota: String, puerto: Int, tamano: Int): Boolean =
@@ -385,7 +385,8 @@ class PingService : VpnService() {
         if (!running.get()) thread { establecer() }
         return START_STICKY
     }
-        private fun establecer() {
+
+    private fun establecer() {
         if (!running.compareAndSet(false, true)) return
         val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
         val apps = prefs.getStringSet("apps", emptySet()) ?: emptySet()
@@ -437,7 +438,7 @@ class PingService : VpnService() {
         icmp[0] = 0; icmp[2] = 0; icmp[3] = 0
         val cs = checksum(icmp, 0, icmp.size)
         icmp[2] = (cs shr 8).toByte(); icmp[3] = cs.toByte()
-        val retraso = calcularRetraso(cfgBajada, pausaBajadaHasta, "ICMP", ipStr(dstIp), 0, icmp.size)
+        val retraso = calcularRetraso(cfgBajada, "ICMP", ipStr(dstIp), 0, icmp.size)
         if (retraso > 0) colaBajada.encolar(retraso) {
             escribir(armarIp(dstIp, srcIp, 1, icmp))
         } else escribir(armarIp(dstIp, srcIp, 1, icmp))
@@ -467,8 +468,9 @@ class PingService : VpnService() {
                     try {
                         val resp = DatagramPacket(buf, buf.size); s.receive(resp)
                         val respuesta = buf.copyOf(resp.length)
+                        if (srcPort != 53 && pausaBajadaActiva() && respuesta.size >= 55) continue
                         if (srcPort != 53 && calcularPerdida(cfgBajada, "UDP", ipDstStr, dstPort, respuesta.size)) continue
-                        val retraso = if (srcPort == 53) 0L else calcularRetraso(cfgBajada, pausaBajadaHasta, "UDP", ipDstStr, dstPort, respuesta.size)
+                        val retraso = if (srcPort == 53) 0L else calcularRetraso(cfgBajada, "UDP", ipDstStr, dstPort, respuesta.size)
                         val pkt = armarUdp(dstIp, srcIp, dstPort, srcPort, respuesta)
                         if (retraso > 0) colaBajada.encolar(retraso) { escribir(pkt) } else escribir(pkt)
                         if (srcPort != 53 && debeDuplicar(cfgBajada, "UDP", ipDstStr, dstPort, respuesta.size)) {
@@ -478,6 +480,7 @@ class PingService : VpnService() {
                 }
             }
         }
+        if (dstPort != 53 && pausaSubidaActiva() && datos.size >= 55) return
         if (dstPort != 53 && calcularPerdida(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)) return
         val s = socket
         val enviar = {
@@ -505,14 +508,13 @@ class PingService : VpnService() {
             }
         }
 
-        val retraso = if (dstPort == 53) 0L else calcularRetraso(cfgSubida, pausaSubidaHasta, "UDP", ipDstStr, dstPort, datos.size)
+        val retraso = if (dstPort == 53) 0L else calcularRetraso(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)
         if (retraso > 0) colaSubida.encolar(retraso) { enviar() } else enviar()
         if (dstPort != 53 && debeDuplicar(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)) {
             enviar()
         }
     }
-
-    private fun leerEscalaVentana(p: ByteArray, ihl: Int, offset: Int): Int {
+        private fun leerEscalaVentana(p: ByteArray, ihl: Int, offset: Int): Int {
         var i = ihl + 20
         val fin = ihl + offset
         while (i < fin) {
@@ -529,7 +531,7 @@ class PingService : VpnService() {
         return 0
     }
 
-        private fun procesarTcp(p: ByteArray, ihl: Int, fin: Int) {
+    private fun procesarTcp(p: ByteArray, ihl: Int, fin: Int) {
         if (fin < ihl + 20) return
         val srcIp = p.copyOfRange(12, 16); val dstIp = p.copyOfRange(16, 20)
         val srcPort = puerto(p, ihl); val dstPort = puerto(p, ihl + 2)
@@ -583,7 +585,7 @@ class PingService : VpnService() {
                                     if (sinAck + chunk <= maxOf(1000L, ventanaEf)) break
                                     Thread.sleep(5)
                                 }
-                                val retraso = calcularRetraso(cfgBajada, pausaBajadaHasta, "TCP", ipDstStr, s.dstPort, parte.size)
+                                val retraso = calcularRetraso(cfgBajada, "TCP", ipDstStr, s.dstPort, parte.size)
                                 if (retraso > 0) {
                                     val seqActual = s.serverNext
                                     colaBajada.encolar(retraso) {
@@ -633,7 +635,7 @@ class PingService : VpnService() {
                 } catch (e: Exception) {}
                 enviarTcp(sesion, 0x10, ByteArray(0))
             }
-            val retraso = calcularRetraso(cfgSubida, pausaSubidaHasta, "TCP", ipDstStr, dstPort, datosFinales.size)
+            val retraso = calcularRetraso(cfgSubida, "TCP", ipDstStr, dstPort, datosFinales.size)
             if (retraso > 0) colaSubida.encolar(retraso) { escribirDatos() } else escribirDatos()
         }
         if (finF) {
@@ -642,8 +644,7 @@ class PingService : VpnService() {
             try { sesion.socket.shutdownOutput() } catch (e: Exception) {}
         }
     }
-
-    private fun enviarTcp(s: TcpSesion, flags: Int, datos: ByteArray) {
+        private fun enviarTcp(s: TcpSesion, flags: Int, datos: ByteArray) {
         val seq = if (flags and 0x02 != 0) s.serverSeq else s.serverNext
         escribir(armarTcp(s.dstIp, s.srcIp, s.dstPort, s.srcPort, seq, s.clientSeq, flags, datos))
     }
@@ -686,43 +687,62 @@ class PingService : VpnService() {
         val t = ByteArray(cabecera + datos.size)
         t[0] = (srcPort shr 8).toByte(); t[1] = srcPort.toByte()
         t[2] = (dstPort shr 8).toByte(); t[3] = dstPort.toByte()
-        for (i in 0..3) t[4 + i] = (seq shr (24 - i * 8)).toByte()
-        for (i in 0..3) t[8 + i] = (ack shr (24 - i * 8)).toByte()
-        t[12] = ((cabecera / 4) shl 4).toByte(); t[13] = flags.toByte()
+        t[4] = (seq shr 24).toByte(); t[5] = (seq shr 16).toByte(); t[6] = (seq shr 8).toByte(); t[7] = seq.toByte()
+        t[8] = (ack shr 24).toByte(); t[9] = (ack shr 16).toByte(); t[10] = (ack shr 8).toByte(); t[11] = ack.toByte()
+        t[12] = ((cabecera / 4) shl 4).toByte()
+        t[13] = flags.toByte()
         t[14] = 0xFF.toByte(); t[15] = 0xFF.toByte()
-        if (esSyn) { t[20] = 2; t[21] = 4; t[22] = 0x05; t[23] = 0xB4.toByte() }
+        if (esSyn) {
+            t[20] = 2; t[21] = 4; t[22] = 0x05; t[23] = 0xB4.toByte()
+        }
         System.arraycopy(datos, 0, t, cabecera, datos.size)
         val pseudo = ByteArray(12 + t.size)
-        System.arraycopy(srcIp, 0, pseudo, 0, 4); System.arraycopy(dstIp, 0, pseudo, 4, 4)
-        pseudo[9] = 6; pseudo[10] = (t.size shr 8).toByte(); pseudo[11] = t.size.toByte()
+        System.arraycopy(srcIp, 0, pseudo, 0, 4)
+        System.arraycopy(dstIp, 0, pseudo, 4, 4)
+        pseudo[9] = 6
+        pseudo[10] = (t.size shr 8).toByte()
+        pseudo[11] = t.size.toByte()
         System.arraycopy(t, 0, pseudo, 12, t.size)
         val cs = checksum(pseudo, 0, pseudo.size)
         t[16] = (cs shr 8).toByte(); t[17] = cs.toByte()
         return armarIp(srcIp, dstIp, 6, t)
     }
 
-    private fun checksum(p: ByteArray, inicio: Int, largo: Int): Int {
-        var suma = 0L; var i = inicio; val fin = inicio + largo
-        while (i + 1 < fin) {
-            suma += ((p[i].toInt() and 0xFF) shl 8) or (p[i + 1].toInt() and 0xFF); i += 2
+    private fun checksum(buf: ByteArray, offset: Int, len: Int): Int {
+        var sum = 0L
+        var i = offset
+        val fin = offset + len
+        while (i < fin - 1) {
+            sum += ((buf[i].toLong() and 0xFF) shl 8) or (buf[i + 1].toLong() and 0xFF)
+            i += 2
         }
-        if (i < fin) suma += (p[i].toInt() and 0xFF) shl 8
-        while (suma shr 16 != 0L) suma = (suma and 0xFFFF) + (suma shr 16)
-        return (suma.inv() and 0xFFFF).toInt()
+        if (i < fin) sum += (buf[i].toLong() and 0xFF) shl 8
+        while ((sum shr 16) != 0L) sum = (sum and 0xFFFF) + (sum shr 16)
+        return sum.inv().toInt() and 0xFFFF
     }
 
     private fun stopVpn() {
-        running.set(false); pausaSubidaHasta = 0L; pausaBajadaHasta = 0L; impairUntil = 0L; ghostUntil = 0L
-        mainHandler.removeCallbacks(finGhostRunnable)
+        running.set(false)
+        ghostUntil = 0L
+        impairUntil = 0L
+        pausaSubidaHasta = 0L
+        pausaBajadaHasta = 0L
         soltandoGhost = false
-        colaGhost.clear(); colaSubida.limpiar(); colaBajada.limpiar()
-        for (s in udpSesiones.values) try { s.close() } catch (e: Exception) {}
-        for (s in tcpSesiones.values) try { s.socket.close() } catch (e: Exception) {}
-        udpSesiones.clear(); tcpSesiones.clear()
+        mainHandler.removeCallbacks(finGhostRunnable)
+        colaGhost.clear()
+        colaSubida.limpiar()
+        colaBajada.limpiar()
+        udpSesiones.values.forEach { try { it.close() } catch (e: Exception) {} }
+        udpSesiones.clear()
+        tcpSesiones.values.forEach { try { it.socket.close() } catch (e: Exception) {} }
+        tcpSesiones.clear()
         try { vpnInterface?.close() } catch (e: Exception) {}
         vpnInterface = null
+        salida = null
     }
 
-    override fun onRevoke() { stopVpn(); super.onRevoke() }
-    override fun onDestroy() { stopVpn(); super.onDestroy() }
+    override fun onDestroy() {
+        stopVpn()
+        super.onDestroy()
+    }
 }
