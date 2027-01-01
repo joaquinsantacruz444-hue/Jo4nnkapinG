@@ -58,6 +58,7 @@ class MainActivity : Activity() {
         btn.layoutParams = LinearLayout.LayoutParams(-1, dp(56))
         btn.setOnClickListener {
             if (encendido()) {
+                startService(Intent(this, PingService::class.java).apply { action = "STOP" })
                 stopService(Intent(this, PingService::class.java))
                 stopService(Intent(this, BubbleService::class.java))
                 prefs.edit().putBoolean("vpn_activa", false).apply()
@@ -338,13 +339,7 @@ class MainActivity : Activity() {
             }
             fila.addView(c)
         }
-        cuerpo.addView(fila)
-    }
-    fun campo(cuerpo: LinearLayout, dir: String, clave: String, pista: String): EditText {
-        val et = EditText(this); et.hint = pista; et.setTextColor(Color.WHITE); et.setHintTextColor(Color.GRAY)
-        et.setText(prefs.getString(claveEsc(dir, clave), "") ?: ""); cuerpo.addView(et); return et
-    }
-        fun crear(dir: String = "subida") {
+            fun crear(dir: String = "subida") {
         val (raiz, col) = pantalla("←  Añadir Escena")
         raiz.getChildAt(0).setOnClickListener { impairs() }
         col.addView(tx("Nombre *", 16f).apply { setPadding(0, dp(16), 0, dp(6)) })
@@ -440,8 +435,7 @@ class MainActivity : Activity() {
         }
         raiz.addView(btn); setContentView(raiz)
     }
-
-            fun ajustes() {
+        fun ajustes() {
         val (raiz, col) = pantalla("Ajustes"); val card = tarjeta()
         card.addView(tx("Botón flotante", 17f))
         card.addView(tx("Tamaño y posición se ajustan dejando presionada la burbuja.", 15f, Color.GRAY).apply { setPadding(0, dp(8), 0, 0) })
@@ -500,4 +494,10 @@ class MainActivity : Activity() {
             arrancarServicios()
         }
     }
-}
+    }      
+        cuerpo.addView(fila)
+    }
+    fun campo(cuerpo: LinearLayout, dir: String, clave: String, pista: String): EditText {
+        val et = EditText(this); et.hint = pista; et.setTextColor(Color.WHITE); et.setHintTextColor(Color.GRAY)
+        et.setText(prefs.getString(claveEsc(dir, clave), "") ?: ""); cuerpo.addView(et); return et
+    }
