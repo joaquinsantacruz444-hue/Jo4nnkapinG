@@ -486,7 +486,7 @@ class MainActivity : Activity() {
         inicio()
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 101 && Settings.canDrawOverlays(this)) {
             iniciar()
@@ -494,9 +494,7 @@ class MainActivity : Activity() {
             arrancarServicios()
         }
     }
-    }      
-        cuerpo.addView(fila)
-    }
+
     fun campo(cuerpo: LinearLayout, dir: String, clave: String, pista: String): EditText {
         val et = EditText(this); et.hint = pista; et.setTextColor(Color.WHITE); et.setHintTextColor(Color.GRAY)
         et.setText(prefs.getString(claveEsc(dir, clave), "") ?: ""); cuerpo.addView(et); return et
