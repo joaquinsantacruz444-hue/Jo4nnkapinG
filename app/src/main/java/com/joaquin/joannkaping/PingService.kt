@@ -232,8 +232,7 @@ class PingService : VpnService() {
         val coincide = okProto && okIp && okPuerto && okTam
         return if (cfg.modoExcepto) !coincide else coincide
     }
-
-    private fun evaluarPerdida(cfg: ConfigDir, proto: String, ipRemota: String, puerto: Int, tamano: Int): Boolean {
+        private fun evaluarPerdida(cfg: ConfigDir, proto: String, ipRemota: String, puerto: Int, tamano: Int): Boolean {
         val ahora = System.currentTimeMillis()
         if (!impairActivo() || !enFaseActivaCiclo(cfg, ahora) || !coincideFiltro(cfg, proto, ipRemota, puerto, tamano)) {
             return false
@@ -493,8 +492,7 @@ class PingService : VpnService() {
             procesar(buffer.copyOf(length))
         }
     }
-
-    private fun esPaqueteSoloPosicion(bArr: ByteArray): Boolean {
+        private fun esPaqueteSoloPosicion(bArr: ByteArray): Boolean {
         if (!running.get() || bArr.size < 20) return false
         val version = (bArr[0].toInt() shr 4) and 0x0F
         if (version != 4) return false
@@ -558,7 +556,8 @@ class PingService : VpnService() {
 
     private fun ipStr(ip: ByteArray) = ip.joinToString(".") { (it.toInt() and 0xFF).toString() }
     private fun puerto(p: ByteArray, o: Int) = ((p[o].toInt() and 0xFF) shl 8) or (p[o + 1].toInt() and 0xFF)
-        private fun procesarUdp(p: ByteArray, ihl: Int, fin: Int) {
+
+    private fun procesarUdp(p: ByteArray, ihl: Int, fin: Int) {
         if (fin < ihl + 8) return
         val srcIp = p.copyOfRange(12, 16)
         val dstIp = p.copyOfRange(16, 20)
@@ -628,281 +627,305 @@ class PingService : VpnService() {
             enviar()
         }
     }
-
-    private fun leerEscalaVentana(p: ByteArray, ihl: Int, offset: Int): Int {
-        var i = ihl + 20
-        val fin = ihl + offset
-        while (i < fin) {
-            val kind = p[i].toInt() and 0xFF
-            if (kind == 0) break
-            if (kind == 1) { i++; continue }
-            if (i + 1 >= fin) break
-            val len = p[i + 1].toInt() and 0xFF
-            if (len < 2) break
-            if (kind == 3 && len == 3 && i + 2 < fin)
-                return minOf(14, p[i + 2].toInt() and 0xFF)
-            i += len
-        }
-        return 0
-    }
-
-    private fun rechazarV6(p: ByteArray) {
-        if (p.size < 40) return
-        if ((p[6].toInt() and 0xFF) == 58) return
-        val src = p.copyOfRange(8, 24)
-        val dst = p.copyOfRange(24, 40)
-        val orig = minOf(p.size, 48)
-        val icmpLen = 8 + orig
-        val pkt = ByteArray(40 + icmpLen)
-        pkt[0] = 0x60
-        pkt[4] = (icmpLen shr 8).toByte()
-        pkt[5] = icmpLen.toByte()
-        pkt[6] = 58
-        pkt[7] = 64
-        dst.copyInto(pkt, 8)
-        src.copyInto(pkt, 24)
-        pkt[40] = 1
-        p.copyInto(pkt, 48, 0, orig)
-        val pseudo = ByteArray(40 + icmpLen)
-        dst.copyInto(pseudo, 0)
-        src.copyInto(pseudo, 16)
-        pseudo[34] = (icmpLen shr 8).toByte()
-        pseudo[35] = icmpLen.toByte()
-        pseudo[39] = 58
-        pkt.copyInto(pseudo, 40, 40, 40 + icmpLen)
-        val cs = checksum(pseudo, 0, pseudo.size)
-        pkt[42] = (cs shr 8).toByte()
-        pkt[43] = cs.toByte()
-        escribir(pkt)
-    }
-
-    private fun procesarTcp(p: ByteArray, ihl: Int, fin: Int) {
+        private fun procesarTcp(p: ByteArray, ihl: Int, fin: Int) {
         if (fin < ihl + 20) return
         val srcIp = p.copyOfRange(12, 16)
         val dstIp = p.copyOfRange(16, 20)
         val srcPort = puerto(p, ihl)
         val dstPort = puerto(p, ihl + 2)
         val seq = leer32(p, ihl + 4)
-        val ackNum = leer32(p, ihl + 8)
-        val ventana = puerto(p, ihl + 14)
-        val offset = ((p[ihl + 12].toInt() shr 4) and 0xF) * 4
+        val ack = leer32(p, ihl + 8)
+        val dataOffset = ((p[ihl + 12].toInt() shr 4) and 0xF) * 4
         val flags = p[ihl + 13].toInt() and 0xFF
-        val datosInicio = ihl + offset
-        var datos = if (fin > datosInicio) p.copyOfRange(datosInicio, fin) else ByteArray(0)
+        val window = puerto(p, ihl + 14)
+        val datos = if (fin > ihl + dataOffset) p.copyOfRange(ihl + dataOffset, fin) else ByteArray(0)
         val ipDstStr = ipStr(dstIp)
         val clave = "$srcPort-$ipDstStr-$dstPort"
-        val syn = flags and 0x02 != 0
-        val ackF = flags and 0x10 != 0
-        val finF = flags and 0x01 != 0
-        val rstF = flags and 0x04 != 0
 
-        if (rstF) {
-            tcpSesiones.remove(clave)?.let { try { it.socket.close() } catch (e: Exception) {} }
+        val syn = flags and 0x02 != 0
+        val ackFlag = flags and 0x10 != 0
+        val finFlag = flags and 0x01 != 0
+        val rstFlag = flags and 0x04 != 0
+
+        if (rstFlag) {
+            tcpSesiones.remove(clave)?.socket?.let { try { it.close() } catch (e: Exception) {} }
             return
         }
-        if (syn && !ackF) {
-            var sesion = tcpSesiones[clave]
-            if (sesion == null) {
-                sesion = TcpSesion(srcIp, dstIp, srcPort, dstPort, seq + 1)
-                sesion.clientWindow = ventana
-                sesion.windowScale = leerEscalaVentana(p, ihl, offset)
-                tcpSesiones[clave] = sesion
-                val s = sesion
-                thread {
-                    try {
-                        protect(s.socket)
-                        s.socket.tcpNoDelay = true
-                        s.socket.connect(InetSocketAddress(InetAddress.getByAddress(dstIp), dstPort), 10000)
-                        s.conectado = true
-                        enviarTcp(s, 0x12, ByteArray(0))
-                        synchronized(s.pendientes) {
-                            for (d in s.pendientes) s.socket.getOutputStream().write(d)
-                            s.socket.getOutputStream().flush()
-                            s.pendientes.clear()
-                        }
-                        val entrada = s.socket.getInputStream()
-                        val buf = ByteArray(1400)
-                        while (running.get() && !s.socket.isClosed) {
-                            val n = entrada.read(buf)
-                            if (n < 0) break
-                            val pedazo = buf.copyOf(n)
-                            var off = 0
-                            while (off < pedazo.size) {
-                                val chunk = minOf(1000, pedazo.size - off)
-                                val parte = pedazo.copyOfRange(off, off + chunk)
-                                val limite = System.currentTimeMillis() + 15000
-                                while (running.get() && !s.socket.isClosed &&
-                                    System.currentTimeMillis() < limite) {
-                                    val ventanaEf = s.clientWindow.toLong() shl s.windowScale
-                                    val sinAck = s.serverNext - s.clientAck
-                                    if (sinAck + chunk <= maxOf(1000L, ventanaEf)) break
-                                    Thread.sleep(5)
-                                }
-                                val retraso = calcularRetraso(cfgBajada, pausaBajadaHasta, "TCP", ipDstStr, s.dstPort, parte.size)
-                                if (retraso > 0) {
-                                    val seqActual = s.serverNext
-                                    colaBajada.encolar(retraso) {
-                                        escribir(armarTcp(s.dstIp, s.srcIp, s.dstPort, s.srcPort, seqActual, s.clientSeq, 0x18, parte))
-                                    }
-                                } else {
-                                    enviarTcp(s, 0x18, parte)
-                                }
-                                s.serverNext += chunk
-                                off += chunk
-                            }
-                        }
-                        enviarTcp(s, 0x11, ByteArray(0))
-                        s.serverNext += 1
-                    } catch (e: Exception) {
-                        enviarTcp(s, 0x14, ByteArray(0))
-                    }
+
+        if (syn && !ackFlag) {
+            var scale = 0
+            var i = ihl + 20
+            val finOpciones = ihl + dataOffset
+            while (i < finOpciones) {
+                val kind = p[i].toInt() and 0xFF
+                if (kind == 0) break
+                if (kind == 1) { i++; continue }
+                if (i + 1 >= finOpciones) break
+                val len = p[i + 1].toInt() and 0xFF
+                if (len < 2) break
+                if (kind == 3 && len == 3 && i + 2 < finOpciones) {
+                    scale = minOf(p[i + 2].toInt() and 0xFF, 14)
                 }
-            } else if (sesion.conectado) {
-                enviarTcp(sesion, 0x12, ByteArray(0))
+                i += len
+            }
+
+            tcpSesiones.remove(clave)?.socket?.let { try { it.close() } catch (e: Exception) {} }
+            val sesion = TcpSesion(srcIp, dstIp, srcPort, dstPort, (seq + 1) and 0xFFFFFFFFL)
+            sesion.windowScale = scale
+            sesion.clientWindow = window shl scale
+            sesion.clientAck = sesion.serverNext
+            tcpSesiones[clave] = sesion
+
+            thread {
+                try {
+                    protect(sesion.socket)
+                    sesion.socket.tcpNoDelay = true
+                    sesion.socket.receiveBufferSize = 1024 * 1024
+                    sesion.socket.sendBufferSize = 1024 * 1024
+                    sesion.socket.connect(InetSocketAddress(InetAddress.getByAddress(dstIp), dstPort), 10000)
+                    sesion.conectado = true
+
+                    val synAck = armarTcp(dstIp, srcIp, dstPort, srcPort, sesion.serverSeq, sesion.esperado, 0x12, ByteArray(0), scale)
+                    escribir(synAck)
+
+                    synchronized(sesion.pendientes) {
+                        for (d in sesion.pendientes) {
+                            try { sesion.socket.getOutputStream().write(d) } catch (e: Exception) {}
+                        }
+                        sesion.pendientes.clear()
+                    }
+
+                    val entrada = sesion.socket.getInputStream()
+                    val buf = ByteArray(16384)
+                    while (running.get() && !sesion.socket.isClosed) {
+                        val n = try { entrada.read(buf) } catch (e: Exception) { -1 }
+                        if (n < 0) break
+                        if (n == 0) continue
+                        var offset = 0
+                        while (offset < n) {
+                            val disponible = sesion.clientWindow
+                            if (disponible <= 0) {
+                                Thread.sleep(20)
+                                continue
+                            }
+                            val chunk = minOf(n - offset, 1200, disponible)
+                            val datosResp = buf.copyOfRange(offset, offset + chunk)
+                            offset += chunk
+
+                            if (evaluarPerdida(cfgBajada, "TCP", ipDstStr, dstPort, datosResp.size)) {
+                                sesion.serverNext = (sesion.serverNext + datosResp.size) and 0xFFFFFFFFL
+                                continue
+                            }
+                            val seqActual = sesion.serverNext
+                            sesion.serverNext = (sesion.serverNext + datosResp.size) and 0xFFFFFFFFL
+                            val retraso = calcularRetraso(cfgBajada, pausaBajadaHasta, "TCP", ipDstStr, dstPort, datosResp.size)
+                            val pkt = armarTcp(dstIp, srcIp, dstPort, srcPort, seqActual, sesion.esperado, 0x18, datosResp, 0)
+                            if (retraso > 0) colaBajada.encolar(retraso) { escribir(pkt) } else escribir(pkt)
+                        }
+                    }
+                    val finPkt = armarTcp(dstIp, srcIp, dstPort, srcPort, sesion.serverNext, sesion.esperado, 0x11, ByteArray(0), 0)
+                    escribir(finPkt)
+                    sesion.serverNext = (sesion.serverNext + 1) and 0xFFFFFFFFL
+                } catch (e: Exception) {
+                    try {
+                        escribir(armarTcp(dstIp, srcIp, dstPort, srcPort, sesion.serverNext, sesion.esperado, 0x14, ByteArray(0), 0))
+                    } catch (e2: Exception) {}
+                } finally {
+                    tcpSesiones.remove(clave)
+                    try { sesion.socket.close() } catch (e: Exception) {}
+                }
             }
             return
         }
 
         val sesion = tcpSesiones[clave] ?: return
-        sesion.clientWindow = ventana
-        if (ackF && ackNum > sesion.clientAck) sesion.clientAck = ackNum
-        if (datos.isNotEmpty()) {
-            synchronized(sesion) {
-                if (seq + datos.size <= sesion.esperado) {
-                    enviarTcp(sesion, 0x10, ByteArray(0))
-                    return
-                }
-                if (seq > sesion.esperado) {
-                    enviarTcp(sesion, 0x10, ByteArray(0))
-                    return
-                }
-                if (seq < sesion.esperado) {
-                    datos = datos.copyOfRange((sesion.esperado - seq).toInt(), datos.size)
-                }
-                sesion.esperado += datos.size
-                sesion.clientSeq = sesion.esperado
-            }
-            val datosFinales = datos
-            val escribirDatos = {
-                try {
-                    if (sesion.conectado) {
-                        sesion.socket.getOutputStream().write(datosFinales)
-                        sesion.socket.getOutputStream().flush()
-                    } else {
-                        synchronized(sesion.pendientes) { sesion.pendientes.add(datosFinales) }
-                    }
-                } catch (e: Exception) {}
-            }
-            enviarTcp(sesion, 0x10, ByteArray(0))
-            val retraso = calcularRetraso(cfgSubida, pausaSubidaHasta, "TCP", ipDstStr, dstPort, datosFinales.size)
-            if (retraso > 0) colaSubida.encolar(retraso) { escribirDatos() } else escribirDatos()
+        if (ackFlag) {
+            sesion.clientAck = ack
+            sesion.clientWindow = window shl sesion.windowScale
         }
-        if (finF) {
-            sesion.clientSeq = sesion.esperado + 1
-            enviarTcp(sesion, 0x10, ByteArray(0))
+
+        if (datos.isNotEmpty()) {
+            if (seq == sesion.esperado || esSeqAnterior(seq, sesion.esperado)) {
+                val desde = if (esSeqAnterior(seq, sesion.esperado)) {
+                    (sesion.esperado - seq).toInt().coerceIn(0, datos.size)
+                } else 0
+                if (desde < datos.size) {
+                    val nuevos = datos.copyOfRange(desde, datos.size)
+                    sesion.esperado = (sesion.esperado + nuevos.size) and 0xFFFFFFFFL
+                    if (!evaluarPerdida(cfgSubida, "TCP", ipDstStr, dstPort, nuevos.size)) {
+                        val retraso = calcularRetraso(cfgSubida, pausaSubidaHasta, "TCP", ipDstStr, dstPort, nuevos.size)
+                        val enviar = {
+                            try {
+                                if (sesion.conectado) {
+                                    sesion.socket.getOutputStream().write(nuevos)
+                                    sesion.socket.getOutputStream().flush()
+                                } else {
+                                    synchronized(sesion.pendientes) { sesion.pendientes.add(nuevos) }
+                                }
+                            } catch (e: Exception) {}
+                        }
+                        if (retraso > 0) colaSubida.encolar(retraso) { enviar() } else enviar()
+                    }
+                }
+            }
+            val ackPkt = armarTcp(dstIp, srcIp, dstPort, srcPort, sesion.serverNext, sesion.esperado, 0x10, ByteArray(0), 0)
+            escribir(ackPkt)
+        }
+
+        if (finFlag) {
+            sesion.esperado = (sesion.esperado + 1) and 0xFFFFFFFFL
+            val ackPkt = armarTcp(dstIp, srcIp, dstPort, srcPort, sesion.serverNext, sesion.esperado, 0x10, ByteArray(0), 0)
+            escribir(ackPkt)
             try { sesion.socket.shutdownOutput() } catch (e: Exception) {}
         }
     }
-        private fun enviarTcp(s: TcpSesion, flags: Int, datos: ByteArray) {
-        val seq = if (flags and 0x02 != 0) s.serverSeq else s.serverNext
-        escribir(armarTcp(s.dstIp, s.srcIp, s.dstPort, s.srcPort, seq, s.clientSeq, flags, datos))
+
+    private fun esSeqAnterior(seq: Long, esperado: Long): Boolean {
+        val diff = (esperado - seq) and 0xFFFFFFFFL
+        return diff in 1..1000000L
     }
 
-    private fun escribir(paquete: ByteArray) {
-        synchronized(candadoSalida) {
-            try { salida?.write(paquete) } catch (e: Exception) {}
-        }
-    }
-
-    private fun leer32(p: ByteArray, o: Int): Long =
-        ((p[o].toLong() and 0xFF) shl 24) or
+    private fun leer32(p: ByteArray, o: Int): Long {
+        return ((p[o].toLong() and 0xFF) shl 24) or
             ((p[o + 1].toLong() and 0xFF) shl 16) or
             ((p[o + 2].toLong() and 0xFF) shl 8) or
             (p[o + 3].toLong() and 0xFF)
+    }
+
+    private fun escribir32(p: ByteArray, o: Int, v: Long) {
+        p[o] = (v shr 24).toByte()
+        p[o + 1] = (v shr 16).toByte()
+        p[o + 2] = (v shr 8).toByte()
+        p[o + 3] = v.toByte()
+    }
+
+    private fun rechazarV6(p: ByteArray) {
+        if (p.size < 40) return
+        val src = p.copyOfRange(8, 24)
+        val dst = p.copyOfRange(24, 40)
+        val icmp = ByteArray(48)
+        icmp[0] = 1
+        icmp[1] = 0
+        System.arraycopy(p, 0, icmp, 8, minOf(40, p.size))
+
+        val pkt = ByteArray(40 + icmp.size)
+        pkt[0] = 0x60
+        pkt[4] = (icmp.size shr 8).toByte()
+        pkt[5] = icmp.size.toByte()
+        pkt[6] = 58
+        pkt[7] = 64
+        System.arraycopy(dst, 0, pkt, 8, 16)
+        System.arraycopy(src, 0, pkt, 24, 16)
+        System.arraycopy(icmp, 0, pkt, 40, icmp.size)
+
+        var suma = 0L
+        for (i in 8 until 40 step 2) {
+            suma += ((pkt[i].toInt() and 0xFF) shl 8) or (pkt[i + 1].toInt() and 0xFF)
+        }
+        suma += icmp.size.toLong()
+        suma += 58L
+        var i = 40
+        while (i < pkt.size) {
+            val hi = pkt[i].toInt() and 0xFF
+            val lo = if (i + 1 < pkt.size) pkt[i + 1].toInt() and 0xFF else 0
+            suma += (hi shl 8) or lo
+            i += 2
+        }
+        while ((suma shr 16) != 0L) suma = (suma and 0xFFFFL) + (suma shr 16)
+        val cs = (suma.inv() and 0xFFFFL).toInt()
+        pkt[42] = (cs shr 8).toByte()
+        pkt[43] = cs.toByte()
+        escribir(pkt)
+    }
 
     private fun armarIp(srcIp: ByteArray, dstIp: ByteArray, proto: Int, payload: ByteArray): ByteArray {
-        val total = 20 + payload.size
-        val p = ByteArray(total)
-        p[0] = 0x45
-        p[2] = (total shr 8).toByte()
-        p[3] = total.toByte()
-        p[8] = 64
-        p[9] = proto.toByte()
-        System.arraycopy(srcIp, 0, p, 12, 4)
-        System.arraycopy(dstIp, 0, p, 16, 4)
-        val cs = checksum(p, 0, 20)
-        p[10] = (cs shr 8).toByte()
-        p[11] = cs.toByte()
-        System.arraycopy(payload, 0, p, 20, payload.size)
-        return p
+        val pkt = ByteArray(20 + payload.size)
+        pkt[0] = 0x45
+        val total = pkt.size
+        pkt[2] = (total shr 8).toByte()
+        pkt[3] = total.toByte()
+        pkt[8] = 64
+        pkt[9] = proto.toByte()
+        System.arraycopy(srcIp, 0, pkt, 12, 4)
+        System.arraycopy(dstIp, 0, pkt, 16, 4)
+        val cs = checksum(pkt, 0, 20)
+        pkt[10] = (cs shr 8).toByte()
+        pkt[11] = cs.toByte()
+        System.arraycopy(payload, 0, pkt, 20, payload.size)
+        return pkt
     }
 
     private fun armarUdp(srcIp: ByteArray, dstIp: ByteArray, srcPort: Int, dstPort: Int, datos: ByteArray): ByteArray {
-        val u = ByteArray(8 + datos.size)
-        u[0] = (srcPort shr 8).toByte()
-        u[1] = srcPort.toByte()
-        u[2] = (dstPort shr 8).toByte()
-        u[3] = dstPort.toByte()
-        u[4] = (u.size shr 8).toByte()
-        u[5] = u.size.toByte()
-        System.arraycopy(datos, 0, u, 8, datos.size)
-        return armarIp(srcIp, dstIp, 17, u)
+        val udp = ByteArray(8 + datos.size)
+        udp[0] = (srcPort shr 8).toByte(); udp[1] = srcPort.toByte()
+        udp[2] = (dstPort shr 8).toByte(); udp[3] = dstPort.toByte()
+        udp[4] = (udp.size shr 8).toByte(); udp[5] = udp.size.toByte()
+        System.arraycopy(datos, 0, udp, 8, datos.size)
+        val cs = checksumPseudo(srcIp, dstIp, 17, udp)
+        udp[6] = (cs shr 8).toByte(); udp[7] = cs.toByte()
+        return armarIp(srcIp, dstIp, 17, udp)
     }
 
     private fun armarTcp(
-        srcIp: ByteArray,
-        dstIp: ByteArray,
-        srcPort: Int,
-        dstPort: Int,
-        seq: Long,
-        ack: Long,
-        flags: Int,
-        datos: ByteArray
+        srcIp: ByteArray, dstIp: ByteArray, srcPort: Int, dstPort: Int,
+        seq: Long, ack: Long, flags: Int, datos: ByteArray, windowScale: Int
     ): ByteArray {
-        val esSyn = flags and 0x02 != 0
-        val cabecera = if (esSyn) 24 else 20
-        val t = ByteArray(cabecera + datos.size)
-        t[0] = (srcPort shr 8).toByte()
-        t[1] = srcPort.toByte()
-        t[2] = (dstPort shr 8).toByte()
-        t[3] = dstPort.toByte()
-        for (i in 0..3) t[4 + i] = (seq shr (24 - i * 8)).toByte()
-        for (i in 0..3) t[8 + i] = (ack shr (24 - i * 8)).toByte()
-        t[12] = ((cabecera / 4) shl 4).toByte()
-        t[13] = flags.toByte()
-        t[14] = 0xFF.toByte()
-        t[15] = 0xFF.toByte()
-        if (esSyn) {
-            t[20] = 2
-            t[21] = 4
-            t[22] = 0x03
-            t[23] = 0xE8.toByte()
-        }
-        System.arraycopy(datos, 0, t, cabecera, datos.size)
-        val pseudo = ByteArray(12 + t.size)
-        System.arraycopy(srcIp, 0, pseudo, 0, 4)
-        System.arraycopy(dstIp, 0, pseudo, 4, 4)
-        pseudo[9] = 6
-        pseudo[10] = (t.size shr 8).toByte()
-        pseudo[11] = t.size.toByte()
-        System.arraycopy(t, 0, pseudo, 12, t.size)
-        val cs = checksum(pseudo, 0, pseudo.size)
-        t[16] = (cs shr 8).toByte()
-        t[17] = cs.toByte()
-        return armarIp(srcIp, dstIp, 6, t)
+        val opciones = if (windowScale > 0) byteArrayOf(3, 3, windowScale.toByte(), 1) else ByteArray(0)
+        val headerLen = 20 + opciones.size
+        val tcp = ByteArray(headerLen + datos.size)
+        tcp[0] = (srcPort shr 8).toByte(); tcp[1] = srcPort.toByte()
+        tcp[2] = (dstPort shr 8).toByte(); tcp[3] = dstPort.toByte()
+        escribir32(tcp, 4, seq)
+        escribir32(tcp, 8, ack)
+        tcp[12] = ((headerLen / 4) shl 4).toByte()
+        tcp[13] = flags.toByte()
+        tcp[14] = (65535 shr 8).toByte(); tcp[15] = 65535.toByte()
+        System.arraycopy(opciones, 0, tcp, 20, opciones.size)
+        System.arraycopy(datos, 0, tcp, headerLen, datos.size)
+        val cs = checksumPseudo(srcIp, dstIp, 6, tcp)
+        tcp[16] = (cs shr 8).toByte(); tcp[17] = cs.toByte()
+        return armarIp(srcIp, dstIp, 6, tcp)
     }
 
-    private fun checksum(p: ByteArray, inicio: Int, largo: Int): Int {
+    private fun checksumPseudo(srcIp: ByteArray, dstIp: ByteArray, proto: Int, payload: ByteArray): Int {
         var suma = 0L
-        var i = inicio
-        val fin = inicio + largo
-        while (i + 1 < fin) {
-            suma += ((p[i].toInt() and 0xFF) shl 8) or (p[i + 1].toInt() and 0xFF)
+        for (i in 0 until 4 step 2) {
+            suma += ((srcIp[i].toInt() and 0xFF) shl 8) or (srcIp[i + 1].toInt() and 0xFF)
+            suma += ((dstIp[i].toInt() and 0xFF) shl 8) or (dstIp[i + 1].toInt() and 0xFF)
+        }
+        suma += proto.toLong()
+        suma += payload.size.toLong()
+        var i = 0
+        while (i < payload.size) {
+            val hi = payload[i].toInt() and 0xFF
+            val lo = if (i + 1 < payload.size) payload[i + 1].toInt() and 0xFF else 0
+            suma += (hi shl 8) or lo
             i += 2
         }
-        if (i < fin) suma += (p[i].toInt() and 0xFF) shl 8
-        while (suma shr 16 != 0L) suma = (suma and 0xFFFF) + (suma shr 16)
-        return (suma.inv() and 0xFFFF).toInt()
+        while ((suma shr 16) != 0L) suma = (suma and 0xFFFFL) + (suma shr 16)
+        return (suma.inv() and 0xFFFFL).toInt()
+    }
+
+    private fun checksum(p: ByteArray, inicio: Int, fin: Int): Int {
+        var suma = 0L
+        var i = inicio
+        while (i < fin) {
+            val hi = p[i].toInt() and 0xFF
+            val lo = if (i + 1 < fin) p[i + 1].toInt() and 0xFF else 0
+            suma += (hi shl 8) or lo
+            i += 2
+        }
+        while ((suma shr 16) != 0L) suma = (suma and 0xFFFFL) + (suma shr 16)
+        return (suma.inv() and 0xFFFFL).toInt()
+    }
+
+    private fun escribir(pkt: ByteArray) {
+        synchronized(candadoSalida) {
+            try {
+                salida?.write(pkt)
+                salida?.flush()
+            } catch (e: Exception) {}
+        }
     }
 
     private fun stopVpn() {
@@ -912,15 +935,35 @@ class PingService : VpnService() {
         impairUntil = 0L
         ghostUntil = 0L
         ghostPulsosUntil = 0L
-        soltandoGhost = false
         colaGhost.clear()
         colaSubida.limpiar()
         colaBajada.limpiar()
-        udpSesiones.values.forEach { try { it.close() } catch (e: Exception) {} }
+        for (s in udpSesiones.values) {
+            try { s.close() } catch (e: Exception) {}
+        }
         udpSesiones.clear()
-        tcpSesiones.values.forEach { try { it.socket.close() } catch (e: Exception) {} }
+        for (s in tcpSesiones.values) {
+            try { s.socket.close() } catch (e: Exception) {}
+        }
         tcpSesiones.clear()
+        try { salida?.close() } catch (e: Exception) {}
+        salida = null
         try { vpnInterface?.close() } catch (e: Exception) {}
         vpnInterface = null
+        try {
+            getSharedPreferences("joannka", MODE_PRIVATE).edit()
+                .putBoolean("vpn_activa", false).apply()
+        } catch (e: Exception) {}
+    }
+
+    override fun onRevoke() {
+        stopVpn()
+        stopSelf()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        stopVpn()
+        super.onDestroy()
     }
 }
