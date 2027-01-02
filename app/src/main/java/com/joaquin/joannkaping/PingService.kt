@@ -459,21 +459,26 @@ class PingService : VpnService() {
         impairActivo() && enFaseActivaCiclo(cfg, System.currentTimeMillis()) && cfg.dupProb > 0 &&
             coincideFiltro(cfg, proto, ipRemota, puerto, tamano) && Random.nextInt(100) < cfg.dupProb
 
-        private fun soltarGhost() {
+    private fun soltarGhost() {
         ghostUntil = 0L
         mainHandler.removeCallbacks(finGhostRunnable)
         if (soltandoGhost || colaGhost.isEmpty()) return
         soltandoGhost = true
-        try {
-            while (running.get()) {
-                val accion = colaGhost.poll() ?: break
-                try { accion() } catch (e: Exception) {}
+        thread {
+            try {
+                while (running.get()) {
+                    val accion = colaGhost.poll() ?: break
+                    try { accion() } catch (e: Exception) {}
+                    if (colaGhost.isNotEmpty()) {
+                        try { Thread.sleep(pausaSaltitoMs) } catch (e: Exception) {}
+                    }
+                }
+            } finally {
+                soltandoGhost = false
             }
-        } finally {
-            soltandoGhost = false
-        }
-        }
-        
+        }       
+    }
+               
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             "STOP" -> { stopVpn(); stopSelf(); return START_NOT_STICKY }
