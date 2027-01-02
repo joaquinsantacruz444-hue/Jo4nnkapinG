@@ -153,8 +153,7 @@ class PingService : VpnService() {
     private fun ghostActivo() = System.currentTimeMillis() < ghostUntil
     private fun pausaSubidaActiva() = System.currentTimeMillis() < pausaSubidaHasta
     private fun pausaBajadaActiva() = System.currentTimeMillis() < pausaBajadaHasta
-
-    private fun cargarConfigDir(prefs: android.content.SharedPreferences, dir: String, cfg: ConfigDir) {
+        private fun cargarConfigDir(prefs: android.content.SharedPreferences, dir: String, cfg: ConfigDir) {
         cfg.retBase = prefs.getInt("esc_${dir}_ret_base", 0).toLong()
         cfg.retVar = prefs.getInt("esc_${dir}_ret_var", 0).toLong()
         cfg.picoProb = prefs.getInt("esc_${dir}_ret_pico_prob", 0)
@@ -214,7 +213,159 @@ class PingService : VpnService() {
         cfg.tamMax = if (tMax > 0) tMax else 65535
         cfg.modoExcepto = prefs.getBoolean("esc_${dir}_modo_excepto", false)
     }
-        private fun enFaseActivaCiclo(cfg: ConfigDir, ahora: Long): Boolean {
+
+    private fun aplicarPresetBloqueoAmbos() {
+        impairInicio = System.currentTimeMillis()
+
+        // Configuración Subida (Uplink)
+        cfgSubida.velLimiteKbps = 3000L
+        cfgSubida.velColaMs = 50L
+        cfgSubida.velCongestion = 100
+        cfgSubida.ventanaTiempo.set(0L)
+        cfgSubida.bytesVentana.set(0L)
+
+        cfgSubida.retBase = 3000L
+        cfgSubida.retVar = 3000L
+        cfgSubida.picoProb = 0
+        cfgSubida.picoHasta = 0L
+
+        cfgSubida.perAleatoria = 0
+        cfgSubida.perConsecutiva = 100
+        cfgSubida.perDuracion = 3000L
+        cfgSubida.perHasta = 0L
+        cfgSubida.perPaso = 0
+        cfgSubida.contadorPaso.set(0)
+
+        cfgSubida.cicloActivoMs = 3000L
+        cfgSubida.cicloDescansoMs = 3000L
+
+        cfgSubida.pauProb = 0
+        cfgSubida.pauHasta = 0L
+        cfgSubida.reoProb = 0
+        cfgSubida.dupProb = 0
+        cfgSubida.retenerUdp = false
+
+        cfgSubida.protocolos = setOf("UDP")
+        cfgSubida.ipFiltro = ""
+        cfgSubida.puertoMin = 0
+        cfgSubida.puertoMax = 65535
+        cfgSubida.tamMin = 0
+        cfgSubida.tamMax = 65535
+        cfgSubida.modoExcepto = false
+
+        // Configuración Bajada (Downlink)
+        cfgBajada.velLimiteKbps = 300L
+        cfgBajada.velColaMs = 50L
+        cfgBajada.velCongestion = 100
+        cfgBajada.ventanaTiempo.set(0L)
+        cfgBajada.bytesVentana.set(0L)
+
+        cfgBajada.retBase = 3000L
+        cfgBajada.retVar = 3000L
+        cfgBajada.picoProb = 0
+        cfgBajada.picoHasta = 0L
+
+        cfgBajada.perAleatoria = 0
+        cfgBajada.perConsecutiva = 100
+        cfgBajada.perDuracion = 3000L
+        cfgBajada.perHasta = 0L
+        cfgBajada.perPaso = 0
+        cfgBajada.contadorPaso.set(0)
+
+        cfgBajada.cicloActivoMs = 3000L
+        cfgBajada.cicloDescansoMs = 3000L
+
+        cfgBajada.pauProb = 0
+        cfgBajada.pauHasta = 0L
+        cfgBajada.reoProb = 0
+        cfgBajada.dupProb = 0
+        cfgBajada.retenerUdp = false
+
+        cfgBajada.protocolos = setOf("UDP")
+        cfgBajada.ipFiltro = ""
+        cfgBajada.puertoMin = 0
+        cfgBajada.puertoMax = 65535
+        cfgBajada.tamMin = 0
+        cfgBajada.tamMax = 65535
+        cfgBajada.modoExcepto = false
+    }
+        private fun aplicarPresetBloqueoBajada() {
+        impairInicio = System.currentTimeMillis()
+
+        // Configuración Subida (Uplink) - Sin afectar subida
+        cfgSubida.velLimiteKbps = 0L
+        cfgSubida.velColaMs = 0L
+        cfgSubida.velCongestion = 0
+        cfgSubida.ventanaTiempo.set(0L)
+        cfgSubida.bytesVentana.set(0L)
+
+        cfgSubida.retBase = 0L
+        cfgSubida.retVar = 0L
+        cfgSubida.picoProb = 0
+        cfgSubida.picoHasta = 0L
+
+        cfgSubida.perAleatoria = 0
+        cfgSubida.perConsecutiva = 0
+        cfgSubida.perDuracion = 0L
+        cfgSubida.perHasta = 0L
+        cfgSubida.perPaso = 0
+        cfgSubida.contadorPaso.set(0)
+
+        cfgSubida.cicloActivoMs = 0L
+        cfgSubida.cicloDescansoMs = 0L
+
+        cfgSubida.pauProb = 0
+        cfgSubida.pauHasta = 0L
+        cfgSubida.reoProb = 0
+        cfgSubida.dupProb = 0
+        cfgSubida.retenerUdp = false
+
+        cfgSubida.protocolos = setOf("UDP")
+        cfgSubida.ipFiltro = ""
+        cfgSubida.puertoMin = 0
+        cfgSubida.puertoMax = 65535
+        cfgSubida.tamMin = 0
+        cfgSubida.tamMax = 65535
+        cfgSubida.modoExcepto = false
+
+        // Configuración Bajada (Downlink)
+        cfgBajada.velLimiteKbps = 3000L
+        cfgBajada.velColaMs = 50L
+        cfgBajada.velCongestion = 100
+        cfgBajada.ventanaTiempo.set(0L)
+        cfgBajada.bytesVentana.set(0L)
+
+        cfgBajada.retBase = 3000L
+        cfgBajada.retVar = 3000L
+        cfgBajada.picoProb = 0
+        cfgBajada.picoHasta = 0L
+
+        cfgBajada.perAleatoria = 0
+        cfgBajada.perConsecutiva = 100
+        cfgBajada.perDuracion = 3000L
+        cfgBajada.perHasta = 0L
+        cfgBajada.perPaso = 0
+        cfgBajada.contadorPaso.set(0)
+
+        cfgBajada.cicloActivoMs = 3000L
+        cfgBajada.cicloDescansoMs = 3000L
+
+        cfgBajada.pauProb = 0
+        cfgBajada.pauHasta = 0L
+        cfgBajada.reoProb = 0
+        cfgBajada.dupProb = 0
+        cfgBajada.retenerUdp = false
+
+        cfgBajada.protocolos = setOf("UDP")
+        cfgBajada.ipFiltro = ""
+        cfgBajada.puertoMin = 0
+        cfgBajada.puertoMax = 65535
+        cfgBajada.tamMin = 0
+        cfgBajada.tamMax = 65535
+        cfgBajada.modoExcepto = false
+    }
+
+    private fun enFaseActivaCiclo(cfg: ConfigDir, ahora: Long): Boolean {
         if (cfg.cicloActivoMs <= 0L || cfg.cicloDescansoMs <= 0L) return true
         val totalCiclo = cfg.cicloActivoMs + cfg.cicloDescansoMs
         val pos = (ahora - impairInicio) % totalCiclo
@@ -235,8 +386,7 @@ class PingService : VpnService() {
         val coincide = okProto && okIp && okPuerto && okTam
         return if (cfg.modoExcepto) !coincide else coincide
     }
-
-    private fun calcularPerdida(cfg: ConfigDir, proto: String, ipRemota: String, puerto: Int, tamano: Int): Boolean {
+        private fun calcularPerdida(cfg: ConfigDir, proto: String, ipRemota: String, puerto: Int, tamano: Int): Boolean {
         val ahora = System.currentTimeMillis()
         if (!impairActivo() || !enFaseActivaCiclo(cfg, ahora) || !coincideFiltro(cfg, proto, ipRemota, puerto, tamano)) return false
         var perder = false
@@ -328,7 +478,8 @@ class PingService : VpnService() {
             }
         }
     }
-        override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             "STOP" -> { stopVpn(); stopSelf(); return START_NOT_STICKY }
             "PAUSE" -> {
@@ -342,8 +493,15 @@ class PingService : VpnService() {
                 if (ms <= 0L) {
                     when (escena) {
                         "__subida" -> pausaSubidaHasta = 0L
-                        "__bajada" -> pausaBajadaHasta = 0L
-                        "__ambos" -> { pausaSubidaHasta = 0L; pausaBajadaHasta = 0L }
+                        "__bajada" -> {
+                            pausaBajadaHasta = 0L
+                            impairUntil = 0L
+                        }
+                        "__ambos" -> {
+                            pausaSubidaHasta = 0L
+                            pausaBajadaHasta = 0L
+                            impairUntil = 0L
+                        }
                         "__ghost" -> soltarGhost()
                         else -> impairUntil = 0L
                     }
@@ -353,10 +511,17 @@ class PingService : VpnService() {
                 val fin = System.currentTimeMillis() + ms
                 when (escena) {
                     "__subida" -> pausaSubidaHasta = fin
-                    "__bajada" -> pausaBajadaHasta = fin
+                    "__bajada" -> {
+                        pausaSubidaHasta = 0L
+                        pausaBajadaHasta = 0L
+                        aplicarPresetBloqueoBajada()
+                        impairUntil = fin
+                    }
                     "__ambos" -> {
-                        pausaSubidaHasta = fin
-                        pausaBajadaHasta = fin
+                        pausaSubidaHasta = 0L
+                        pausaBajadaHasta = 0L
+                        aplicarPresetBloqueoAmbos()
+                        impairUntil = fin
                     }
                     "__ghost" -> {
                         mainHandler.removeCallbacks(finGhostRunnable)
@@ -385,8 +550,7 @@ class PingService : VpnService() {
         if (!running.get()) thread { establecer() }
         return START_STICKY
     }
-
-    private fun establecer() {
+        private fun establecer() {
         if (!running.compareAndSet(false, true)) return
         val prefs = getSharedPreferences("joannka", MODE_PRIVATE)
         val apps = prefs.getStringSet("apps", emptySet()) ?: emptySet()
