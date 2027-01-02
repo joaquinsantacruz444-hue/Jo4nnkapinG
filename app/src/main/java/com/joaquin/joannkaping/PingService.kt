@@ -671,7 +671,6 @@ class PingService : VpnService() {
                 return
             }
          }
-         
         private fun leerEscalaVentana(p: ByteArray, ihl: Int, offset: Int): Int {
         var i = ihl + 20
         val fin = ihl + offset
