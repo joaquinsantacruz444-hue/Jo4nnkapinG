@@ -670,7 +670,7 @@ class PingService : VpnService() {
                 colaGhost.add(enviar)
                 return
             }
-       }
+        }
                 
         private fun leerEscalaVentana(p: ByteArray, ihl: Int, offset: Int): Int {
         var i = ihl + 20
