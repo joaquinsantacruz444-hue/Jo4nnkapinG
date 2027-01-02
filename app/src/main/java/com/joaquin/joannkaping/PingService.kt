@@ -671,7 +671,13 @@ class PingService : VpnService() {
                 return
             }
         }
-                
+
+        val retraso = if (dstPort == 53) 0L else calcularRetraso(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)
+        if (retraso > 0) colaSubida.encolar(retraso) { enviar() } else enviar()
+        if (dstPort != 53 && debeDuplicar(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)) {
+            enviar()
+        }
+    }
         private fun leerEscalaVentana(p: ByteArray, ihl: Int, offset: Int): Int {
         var i = ihl + 20
         val fin = ihl + offset
@@ -687,7 +693,7 @@ class PingService : VpnService() {
             i += len
         }
         return 0
-    }
+        }       
 
     private fun procesarTcp(p: ByteArray, ihl: Int, fin: Int) {
         if (fin < ihl + 20) return
