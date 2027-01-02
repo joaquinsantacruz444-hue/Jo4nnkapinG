@@ -34,8 +34,8 @@ class PingService : VpnService() {
     @Volatile private var soltandoGhost = false
 
     private val colaGhost = ConcurrentLinkedQueue<() -> Unit>()
-    private val maxPaquetesGhost = 60
-    private val pausaSaltitoMs = 8L
+    private val maxPaquetesGhost = 75
+    private val pausaSaltitoMs = 16L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val finGhostRunnable = Runnable {
