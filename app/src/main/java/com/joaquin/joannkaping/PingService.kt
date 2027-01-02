@@ -656,7 +656,7 @@ class PingService : VpnService() {
             enFaseActivaCiclo(cfgSubida, System.currentTimeMillis()) &&
             coincideFiltro(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)
         val limiteCola = if (retenerPorEscena) cfgSubida.buferMax else maxPaquetesGhost
-          if (dstPort != 53 && datos.size >= 55) {
+        if (dstPort != 53 && datos.size >= 55) {
             if (ghostActivo() || retenerPorEscena) {
                 if (colaGhost.size >= limiteCola) {
                     colaGhost.poll()
@@ -670,7 +670,7 @@ class PingService : VpnService() {
                 colaGhost.add(enviar)
                 return
             }
-          }
+       }
                 
         private fun leerEscalaVentana(p: ByteArray, ihl: Int, offset: Int): Int {
         var i = ihl + 20
