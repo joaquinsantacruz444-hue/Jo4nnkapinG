@@ -656,22 +656,15 @@ class PingService : VpnService() {
             enFaseActivaCiclo(cfgSubida, System.currentTimeMillis()) &&
             coincideFiltro(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)
         val limiteCola = if (retenerPorEscena) cfgSubida.buferMax else maxPaquetesGhost
-        if (dstPort != 53 && datos.size >= 55) {
-            if (ghostActivo() || retenerPorEscena) {
-                if (colaGhost.size >= limiteCola) {
-                    colaGhost.poll()
+         if (dstPort != 53 && datos.size >= 55) {
+            if (ghostActivo() || retenerPorEscena || soltandoGhost) {
+                if (colaGhost.size < limiteCola) {
+                    colaGhost.add(enviar)
                 }
-                colaGhost.add(enviar)
-                return
-            } else if (soltandoGhost) {
-                if (colaGhost.size >= limiteCola) {
-                    colaGhost.poll()
-                }
-                colaGhost.add(enviar)
                 return
             }
-        }
-
+      }
+                
         val retraso = if (dstPort == 53) 0L else calcularRetraso(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)
         if (retraso > 0) colaSubida.encolar(retraso) { enviar() } else enviar()
         if (dstPort != 53 && debeDuplicar(cfgSubida, "UDP", ipDstStr, dstPort, datos.size)) {
